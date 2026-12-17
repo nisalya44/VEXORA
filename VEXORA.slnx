@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Vexora.App/Vexora.App.csproj" />
+  <Project Path="Vexora.Core/Vexora.Core.csproj" />
+  <Project Path="Vexora.Infrastructure/Vexora.Infrastructure.csproj" />
+</Solution>
