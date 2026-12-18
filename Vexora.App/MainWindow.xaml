@@ -11,7 +11,7 @@
     <MenuItem Header="Open File..." InputGestureText="Ctrl+O" Click="OpenFile"/>
     <MenuItem Header="Open Multiple Files..." Click="OpenFiles"/>
     <MenuItem Header="Open Folder..." Click="OpenFolder"/>
-    <MenuItem Header="Open Recent Media" IsEnabled="False"/>
+    <MenuItem x:Name="RecentMenu" Header="Open Recent Media" SubmenuOpened="RecentOpened"><MenuItem Header="(empty)" IsEnabled="False"/></MenuItem>
     <Separator/><MenuItem Header="Quit" Click="Quit"/>
    </MenuItem>
    <MenuItem Header="P_layback">
@@ -40,11 +40,14 @@
    </MenuItem>
    <MenuItem Header="V_iew">
     <MenuItem Header="Playlist" Command="{Binding TogglePlaylistCommand}"/>
+    <MenuItem Header="Library" Click="ShowLibrary"/>
+    <MenuItem Header="Recent History" Click="ShowRecent"/>
     <MenuItem Header="Fullscreen" InputGestureText="F" Click="Fullscreen"/>
    </MenuItem>
    <MenuItem Header="_Help"><MenuItem Header="About VEXORA" Click="About"/></MenuItem>
   </Menu>
     <StackPanel Grid.Column="2" Orientation="Horizontal">
+     <Button Style="{StaticResource PillButton}" Click="ShowLibrary"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Library"/></StackPanel></Button>
      <Button Style="{StaticResource PillButton}" Click="OpenFile"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFile}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Open File"/></StackPanel></Button>
      <Button Style="{StaticResource PillButton}" Click="OpenFolder"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFolder}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Open Folder"/></StackPanel></Button>
     </StackPanel>
@@ -76,8 +79,9 @@
     </Grid>
    </StackPanel>
   </Border>
-  <Border DockPanel.Dock="Right" Width="300" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="{Binding ShowPlaylist, Converter={StaticResource Vis}}">
-   <DockPanel>
+  <Border DockPanel.Dock="Right" Width="380" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="{Binding ShowPlaylist, Converter={StaticResource Vis}}">
+   <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0">
+    <TabItem Header="Playlist"><DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="16,14,16,8">
      <TextBlock DockPanel.Dock="Right" Text="{Binding Playlist.Count, StringFormat=Items: {0}}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
      <TextBlock Text="Playlist" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
@@ -95,7 +99,51 @@
       <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
      </TextBlock>
     </Grid>
-   </DockPanel>
+   </DockPanel></TabItem>
+    <TabItem Header="Library"><Grid x:Name="LibPanel" Margin="12,10,12,0">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <StackPanel Orientation="Horizontal">
+      <Button Style="{StaticResource PillButton}" Margin="0" Content="Add Folder" Click="AddLibraryFolder"/>
+      <Button Style="{StaticResource PillButton}" Content="Refresh" Command="{Binding RescanCommand}"/>
+      <Button Style="{StaticResource PillButton}" Content="Cancel" Command="{Binding CancelScanCommand}" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
+     </StackPanel>
+     <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="3" Margin="0,8,0,0" Foreground="{StaticResource Accent}" Background="{StaticResource Line}" BorderThickness="0" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
+     <Grid Grid.Row="2" Margin="0,8,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Height="28" VerticalContentAlignment="Center" ToolTip="Search by file name"/>
+      <ComboBox Grid.Column="1" Width="92" Margin="6,0,0,0" SelectedIndex="{Binding Filter}"><ComboBoxItem Content="All media"/><ComboBoxItem Content="Video"/><ComboBoxItem Content="Audio"/></ComboBox>
+      <ComboBox Grid.Column="2" Width="70" Margin="6,0,0,0" SelectedIndex="{Binding Sort}"><ComboBoxItem Content="A - Z"/><ComboBoxItem Content="Z - A"/></ComboBox>
+     </Grid>
+     <TextBlock Grid.Row="3" Text="{Binding Info}" Foreground="{StaticResource Muted}" FontSize="12" Margin="2,8,0,4"/>
+     <ScrollViewer Grid.Row="4" MaxHeight="72" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding Folders}"><ItemsControl.ItemTemplate><DataTemplate>
+      <DockPanel Margin="0,1"><Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" Click="RemoveFolder" ToolTip="Remove folder from library (files are not deleted)"><TextBlock Text="x" Foreground="{StaticResource Muted}"/></Button>
+       <TextBlock Text="{Binding}" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
+     </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+     <Grid Grid.Row="5" Margin="0,6,0,0">
+      <ListBox ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="LibPlay">
+       <ListBox.ItemTemplate><DataTemplate><StackPanel ToolTip="{Binding Path}">
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}"/>
+        <TextBlock FontSize="11" Foreground="{StaticResource Muted}"><Run Text="{Binding Kind, Mode=OneTime}"/><Run Text=" - "/><Run Text="{Binding Size, Converter={StaticResource Size}, Mode=OneTime}"/></TextBlock>
+       </StackPanel></DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="No media to show" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+     </Grid>
+    </Grid></TabItem>
+    <TabItem Header="Recent"><Grid x:Name="RecentPanel" Margin="12,10,12,0">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel Margin="4,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear History" Click="ClearRecent"/><TextBlock Text="Recently opened" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/></DockPanel>
+     <Grid Grid.Row="1">
+      <ListBox ItemsSource="{Binding Recent}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="RecentPlay">
+       <ListBox.ItemTemplate><DataTemplate><DockPanel ToolTip="{Binding Path}">
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24" Click="RemoveRecent" ToolTip="Remove from history"><TextBlock Text="x" Foreground="{StaticResource Muted}"/></Button>
+        <StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}"/>
+         <TextBlock Text="{Binding LastOpened, StringFormat='{}{0:dd MMM yyyy, HH:mm}'}" FontSize="11" Foreground="{StaticResource Muted}"/></StackPanel>
+       </DockPanel></DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="Nothing opened yet" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Recent.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+     </Grid>
+    </Grid></TabItem>
+   </TabControl>
   </Border>
   <vlc:VideoView x:Name="Video" Background="Black">
    <Grid x:Name="Overlay" Background="#01000000" AllowDrop="True" Drop="Dropped" MouseLeftButtonDown="VideoClick">

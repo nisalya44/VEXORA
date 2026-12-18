@@ -17,6 +17,7 @@ public partial class MainViewModel : ObservableObject
     private long _seekTick;
 
     public ObservableCollection<MediaItem> Playlist { get; } = new();
+    public event Action<string>? Opened;
     [ObservableProperty] private MediaItem? selected;
     [ObservableProperty] private string status = "Ready";
     [ObservableProperty] private bool showPlaylist;
@@ -58,6 +59,7 @@ public partial class MainViewModel : ObservableObject
         Selected = Playlist[i];
         if (!File.Exists(Selected.Path)) { Status = "File not found"; return; }
         Status = Selected.Name;
+        Opened?.Invoke(Selected.Path);
         _player.Play(Selected.Path);
         _apply = true;
     }

@@ -14,3 +14,14 @@ public sealed class FileNameConverter : IValueConverter
     }
     public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
 }
+
+public sealed class SizeConverter : IValueConverter
+{
+    public object Convert(object value, Type t, object p, CultureInfo c)
+    {
+        double b = value is long l ? l : 0; string[] u = { "B", "KB", "MB", "GB" }; int i = 0;
+        while (b >= 1024 && i < 3) { b /= 1024; i++; }
+        return $"{b:0.#} {u[i]}";
+    }
+    public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
+}
