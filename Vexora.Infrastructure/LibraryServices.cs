@@ -11,14 +11,19 @@ public sealed class JsonLibraryStore : ILibraryStore
 
     private async Task<T> ReadAsync<T>(string file) where T : new()
     {
-        try
+        var p = Path.Combine(_dir, file);
+        foreach (var candidate in new[] { p, p + ".bak" }) // fall back to the last good copy if the main file is damaged
         {
-            var p = Path.Combine(_dir, file);
-            if (!File.Exists(p)) return new T();
-            await using var s = File.OpenRead(p);
-            return await JsonSerializer.DeserializeAsync<T>(s, Opt) ?? new T();
+            try
+            {
+                if (!File.Exists(candidate)) continue;
+                await using var s = File.OpenRead(candidate);
+                var data = await JsonSerializer.DeserializeAsync<T>(s, Opt);
+                if (data != null) return data;
+            }
+            catch { /* corrupted file: try the backup */ }
         }
-        catch { return new T(); } // missing, empty or corrupted file
+        return new T();
     }
 
     private async Task WriteAsync<T>(string file, T data)
@@ -30,6 +35,7 @@ public sealed class JsonLibraryStore : ILibraryStore
             var p = Path.Combine(_dir, file);
             var tmp = p + ".tmp";
             await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(data, Opt));
+            if (File.Exists(p)) File.Copy(p, p + ".bak", true); // keep the previous good version
             File.Move(tmp, p, true);
         }
         catch { /* best effort: never crash the player over history */ }
@@ -40,6 +46,8 @@ public sealed class JsonLibraryStore : ILibraryStore
     public Task SaveFoldersAsync(IEnumerable<string> folders) => WriteAsync("library.json", folders.ToList());
     public Task<List<RecentEntry>> LoadRecentAsync() => ReadAsync<List<RecentEntry>>("recent.json");
     public Task SaveRecentAsync(IEnumerable<RecentEntry> recent) => WriteAsync("recent.json", recent.ToList());
+    public Task<PlaylistState> LoadPlaylistsAsync() => ReadAsync<PlaylistState>("playlists.json");
+    public Task SavePlaylistsAsync(PlaylistState state) => WriteAsync("playlists.json", state);
 }
 
 public sealed class MediaScanner : IMediaScanner

@@ -25,3 +25,10 @@ public sealed class SizeConverter : IValueConverter
     }
     public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
 }
+
+public sealed class SameItemConverter : IMultiValueConverter
+{
+    public object Convert(object[] v, Type t, object p, CultureInfo c) =>
+        v.Length == 2 && v[0] != null && Equals(v[0], v[1]) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    public object[] ConvertBack(object v, Type[] t, object p, CultureInfo c) => throw new NotSupportedException();
+}

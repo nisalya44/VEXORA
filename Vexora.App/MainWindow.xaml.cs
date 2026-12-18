@@ -12,21 +12,27 @@ public partial class MainWindow : Window
     private readonly VlcPlayer _player = new();
     private readonly MainViewModel _vm;
     private readonly LibraryViewModel _lib;
+    private readonly PlaylistManager _mgr;
+    private Point _dragStart; private MediaItem? _dragItem;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
 
     public MainWindow()
     {
         InitializeComponent();
-        DataContext = _vm = new MainViewModel(_player);
+        var store = new JsonLibraryStore();
+        _vm = new MainViewModel(_player);
+        _mgr = new PlaylistManager(_vm, store);
+        _vm.Manager = _mgr;
+        DataContext = _vm;
         Overlay.DataContext = _vm;
-        _lib = new LibraryViewModel(new JsonLibraryStore(), new MediaScanner());
+        _lib = new LibraryViewModel(store, new MediaScanner());
         LibPanel.DataContext = _lib;
         RecentPanel.DataContext = _lib;
         _vm.Opened += _lib.Record;
-        Loaded += async (_, _) => await _lib.LoadAsync();
+        Loaded += async (_, _) => { await _mgr.LoadAsync(); await _lib.LoadAsync(); };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
-        Closed += (_, _) => { _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
+        Closed += (_, _) => { _mgr.Flush(); _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
     }
 
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
@@ -67,6 +73,83 @@ public partial class MainWindow : Window
         var clear = new MenuItem { Header = "Clear Recent History" };
         clear.Click += ClearRecent;
         RecentMenu.Items.Add(clear);
+    }
+    private string? Prompt(string title, string initial)
+    {
+        var box = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 12), MinWidth = 260 };
+        var ok = new Button { Content = "OK", IsDefault = true, Width = 70, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Width = 70 };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        row.Children.Add(ok); row.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(box); panel.Children.Add(row);
+        var w = new Window { Title = title, Content = panel, Owner = this, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
+        ok.Click += (_, _) => w.DialogResult = true;
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return w.ShowDialog() == true && box.Text.Trim().Length > 0 ? box.Text.Trim() : null;
+    }
+    private void NewPlaylist(object s, RoutedEventArgs e) { if (Prompt("New playlist", "My playlist") is { } n) _mgr.NewPlaylist(n); }
+    private void RenamePlaylist(object s, RoutedEventArgs e) { if (_mgr.Current != null && Prompt("Rename playlist", _mgr.Current.Data.Name) is { } n) _mgr.Rename(n); }
+    private void DeletePlaylist(object s, RoutedEventArgs e)
+    {
+        if (_mgr.Current != null && MessageBox.Show(this, $"Delete playlist \"{_mgr.Current.Data.Name}\"?\nYour media files are not deleted.", "Delete playlist", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _mgr.DeleteCurrent();
+    }
+    private void AddFiles(object s, RoutedEventArgs e) => _mgr.AddPaths(Pick(Media, true));
+    private async void AddFolderToPlaylist(object s, RoutedEventArgs e)
+    {
+        var d = new OpenFolderDialog();
+        if (d.ShowDialog(this) != true) return;
+        _vm.Status = "Scanning folder...";
+        var found = await new MediaScanner().ScanAsync(new[] { d.FolderName }, null, CancellationToken.None);
+        _mgr.AddPaths(found.OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(i => i.Path));
+    }
+    private void ImportM3u(object s, RoutedEventArgs e) { foreach (var f in Pick("Playlists|*.m3u;*.m3u8")) _vm.Status = _mgr.Import(f); }
+    private void ExportM3u(object s, RoutedEventArgs e)
+    {
+        var d = new SaveFileDialog { Filter = "M3U8 playlist|*.m3u8", FileName = _mgr.Current?.Data.Name ?? "playlist" };
+        if (d.ShowDialog(this) == true) _vm.Status = _mgr.Export(d.FileName);
+    }
+    private void ClearPlaylist(object s, RoutedEventArgs e)
+    {
+        if (_vm.Playlist.Count > 0 && MessageBox.Show(this, "Remove all tracks from this playlist?\nYour media files are not deleted.", "Clear playlist", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _mgr.Clear();
+    }
+    private void MoveTracks(object s, RoutedEventArgs e) => _mgr.Move(PlaylistList.SelectedItems.Cast<MediaItem>().ToList(), int.Parse((string)((FrameworkElement)s).Tag));
+    private void RemoveTracks(object s, RoutedEventArgs e) => _mgr.Remove(PlaylistList.SelectedItems.Cast<MediaItem>());
+    private void QueueMove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.MoveQueue(m, int.Parse((string)((FrameworkElement)s).Tag)); }
+    private void QueueRemove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.Queue.Remove(m); }
+    private void QueueClear(object s, RoutedEventArgs e) => _mgr.Queue.Clear();
+    private void Ctx(object s, RoutedEventArgs e)
+    {
+        var parts = ((string)((FrameworkElement)s).Tag).Split('|');
+        string? path = parts[0] switch { "lib" => (LibList.SelectedItem as LibraryItem)?.Path, "recent" => (RecentList.SelectedItem as RecentEntry)?.Path, _ => (PlaylistList.SelectedItem as MediaItem)?.Path };
+        if (path == null) return;
+        switch (parts[1])
+        {
+            case "play": PlayPath(path); break;
+            case "add": _mgr.AddPaths(new[] { path }); break;
+            case "next": _mgr.QueueNext(path); break;
+            case "queue": _mgr.Enqueue(path); break;
+        }
+    }
+    private static ListBoxItem? ItemAt(ListBox lb, object src) => src is DependencyObject d ? ItemsControl.ContainerFromElement(lb, d) as ListBoxItem : null;
+    private void SelectOnRightClick(object s, MouseButtonEventArgs e)
+    {
+        var lb = (ListBox)s;
+        if (ItemAt(lb, e.OriginalSource) is { IsSelected: false } it) { lb.UnselectAll(); it.IsSelected = true; }
+    }
+    private void DragStart(object s, MouseButtonEventArgs e) { _dragStart = e.GetPosition(null); _dragItem = ItemAt(PlaylistList, e.OriginalSource)?.Content as MediaItem; }
+    private void DragMove(object s, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _dragItem == null) return;
+        var d = e.GetPosition(null) - _dragStart;
+        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var item = _dragItem; _dragItem = null;
+        DragDrop.DoDragDrop(PlaylistList, new DataObject("vexora-track", item), DragDropEffects.Move);
+    }
+    private void PlaylistDrop(object s, DragEventArgs e)
+    {
+        if (e.Data.GetData("vexora-track") is MediaItem m) _mgr.MoveTo(m, ItemAt(PlaylistList, e.OriginalSource)?.Content as MediaItem);
+        else if (e.Data.GetData(DataFormats.FileDrop) is string[] f) _mgr.AddPaths(f.Where(File.Exists).Concat(f.Where(Directory.Exists).SelectMany(Scan)));
     }
     private string[] Pick(string filter, bool many = false)
     {
@@ -114,7 +197,7 @@ public partial class MainWindow : Window
     private void VideoClick(object s, MouseButtonEventArgs e) { if (e.ClickCount == 2) ToggleFullscreen(); }
     private void PlaySelected(object s, MouseButtonEventArgs e)
     {
-        if (_vm.Selected is { } item) _vm.Start(_vm.Playlist.IndexOf(item));
+        if (PlaylistList.SelectedItem is MediaItem item) _vm.Start(_vm.Playlist.IndexOf(item));
     }
     private void Keys(object s, KeyEventArgs e)
     {

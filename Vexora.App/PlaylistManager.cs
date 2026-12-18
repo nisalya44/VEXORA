@@ -1,0 +1,202 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Text;
+using System.Windows.Data;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Vexora.Core;
+namespace Vexora.App;
+
+public sealed class PlaylistEntry : ObservableObject
+{
+    public PlaylistData Data { get; }
+    public PlaylistEntry(PlaylistData d) => Data = d;
+    public string Label => $"{Data.Name} ({Data.Paths.Count})";
+    public void Refresh() => OnPropertyChanged(nameof(Label));
+}
+
+internal sealed class TrackComparer(int mode) : System.Collections.IComparer
+{
+    public int Compare(object? x, object? y)
+    {
+        var a = (MediaItem)x!; var b = (MediaItem)y!; var c = StringComparer.OrdinalIgnoreCase;
+        if (mode == 2) return c.Compare(b.Name, a.Name);
+        if (mode == 3) { int r = c.Compare(Path.GetExtension(a.Name), Path.GetExtension(b.Name)); if (r != 0) return r; }
+        return c.Compare(a.Name, b.Name);
+    }
+}
+
+public partial class PlaylistManager : ObservableObject
+{
+    private readonly MainViewModel _vm;
+    private readonly ILibraryStore _store;
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private bool _loading, _cycle;
+    private List<string> _bag = new();
+
+    public ObservableCollection<PlaylistEntry> Playlists { get; } = new();
+    public ObservableCollection<MediaItem> Queue { get; } = new();
+    [ObservableProperty] private PlaylistEntry? current;
+    [ObservableProperty] private bool shuffle;
+    [ObservableProperty] private int repeat;   // 0 off, 1 all, 2 one
+    [ObservableProperty] private string search = "";
+    [ObservableProperty] private int sort;     // 0 original, 1 A-Z, 2 Z-A, 3 type
+    public string CountText => $"{_vm.Playlist.Count} tracks";
+
+    public PlaylistManager(MainViewModel vm, ILibraryStore store)
+    {
+        _vm = vm; _store = store; vm.NextPicker = Pick;
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _ = _store.SavePlaylistsAsync(Snapshot()); };
+        vm.Playlist.CollectionChanged += (_, _) => { if (!_loading) SyncCurrent(); };
+    }
+
+    private PlaylistState Snapshot() => new() { SelectedId = Current?.Data.Id, Shuffle = Shuffle, Repeat = Repeat, Playlists = Playlists.Select(p => p.Data).ToList() };
+    private void Save() { _saveTimer.Stop(); _saveTimer.Start(); }
+    public void Flush() { _saveTimer.Stop(); var s = Snapshot(); Task.Run(() => _store.SavePlaylistsAsync(s)).Wait(); }
+    private void ClearBag() { _bag.Clear(); _cycle = false; }
+
+    private void SyncCurrent()
+    {
+        if (Current == null) return;
+        Current.Data.Paths = _vm.Playlist.Select(m => m.Path).ToList();
+        Current.Refresh(); OnPropertyChanged(nameof(CountText)); ClearBag(); Save();
+    }
+
+    private void Fill(PlaylistEntry e)
+    {
+        _loading = true;
+        _vm.Playlist.Clear();
+        foreach (var p in e.Data.Paths) _vm.Playlist.Add(new MediaItem(p));
+        _loading = false;
+        ClearBag(); OnPropertyChanged(nameof(CountText));
+    }
+
+    public async Task LoadAsync()
+    {
+        var st = await _store.LoadPlaylistsAsync();
+        _loading = true;
+        foreach (var d in st.Playlists) Playlists.Add(new PlaylistEntry(d));
+        if (Playlists.Count == 0) Playlists.Add(new PlaylistEntry(new PlaylistData { Name = "Default" }));
+        Shuffle = st.Shuffle; Repeat = Math.Clamp(st.Repeat, 0, 2);
+        Current = Playlists.FirstOrDefault(p => p.Data.Id == st.SelectedId) ?? Playlists[0];
+        _loading = false;
+        Fill(Current);
+    }
+
+    partial void OnCurrentChanged(PlaylistEntry? value) { if (value == null || _loading) return; Fill(value); Save(); }
+    partial void OnShuffleChanged(bool value) { ClearBag(); Save(); }
+    partial void OnRepeatChanged(int value) => Save();
+    partial void OnSearchChanged(string value) => ApplyView();
+    partial void OnSortChanged(int value) => ApplyView();
+
+    private void ApplyView()   // display only: the saved order is never touched
+    {
+        if (CollectionViewSource.GetDefaultView(_vm.Playlist) is not ListCollectionView v) return;
+        v.CustomSort = Sort == 0 ? null : new TrackComparer(Sort);
+        v.Filter = Search.Length == 0 ? null : o => ((MediaItem)o).Name.Contains(Search, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void NewPlaylist(string name) { var e = new PlaylistEntry(new PlaylistData { Name = name }); Playlists.Add(e); Current = e; }
+    public void Rename(string name) { if (Current == null) return; Current.Data.Name = name; Current.Refresh(); Save(); }
+    public void DeleteCurrent()
+    {
+        if (Current == null) return;
+        Playlists.Remove(Current);
+        if (Playlists.Count == 0) Playlists.Add(new PlaylistEntry(new PlaylistData { Name = "Default" }));
+        Current = Playlists[0]; Save();
+    }
+
+    public int AddPaths(IEnumerable<string> paths)
+    {
+        var have = _vm.Playlist.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int n = 0; _loading = true;
+        foreach (var p in paths) if (File.Exists(p) && have.Add(p)) { _vm.Playlist.Add(new MediaItem(p)); n++; }
+        _loading = false; SyncCurrent();
+        _vm.Status = n == 0 ? "Nothing new to add" : $"Added {n} track(s)";
+        return n;
+    }
+
+    public void Remove(IEnumerable<MediaItem> items) // playlist entries only, never files
+    {
+        _loading = true; foreach (var m in items.ToList()) _vm.Playlist.Remove(m); _loading = false; SyncCurrent();
+    }
+    public void Clear() { _loading = true; _vm.Playlist.Clear(); _loading = false; SyncCurrent(); }
+
+    private bool CanReorder() { if (Sort == 0 && Search.Length == 0) return true; _vm.Status = "Clear search and sorting to reorder"; return false; }
+
+    public void Move(IList<MediaItem> sel, int delta)
+    {
+        if (!CanReorder()) return;
+        var set = sel.Select(m => _vm.Playlist.IndexOf(m)).Where(i => i >= 0).ToHashSet();
+        foreach (var i in delta < 0 ? set.OrderBy(i => i).ToList() : set.OrderByDescending(i => i).ToList())
+        {
+            int t = i + delta;
+            if (t < 0 || t >= _vm.Playlist.Count || set.Contains(t)) continue;
+            _vm.Playlist.Move(i, t); set.Remove(i); set.Add(t);
+        }
+    }
+
+    public void MoveTo(MediaItem item, MediaItem? target)
+    {
+        if (!CanReorder()) return;
+        int from = _vm.Playlist.IndexOf(item), to = target == null ? _vm.Playlist.Count - 1 : _vm.Playlist.IndexOf(target);
+        if (from >= 0 && to >= 0 && from != to) _vm.Playlist.Move(from, to);
+    }
+
+    public string Import(string file)
+    {
+        try
+        {
+            var all = M3u.Parse(File.ReadAllText(file, Encoding.UTF8), Path.GetDirectoryName(file) ?? "").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var ok = all.Where(File.Exists).ToList();
+            var e = new PlaylistEntry(new PlaylistData { Name = Path.GetFileNameWithoutExtension(file), Paths = ok });
+            Playlists.Add(e); Current = e;
+            return $"Imported {ok.Count} track(s)" + (all.Count > ok.Count ? $", {all.Count - ok.Count} missing skipped" : "");
+        }
+        catch (Exception ex) { return "Import failed: " + ex.Message; }
+    }
+
+    public string Export(string file)
+    {
+        try { File.WriteAllText(file, M3u.Write(_vm.Playlist.Select(m => m.Path)), new UTF8Encoding(false)); return "Exported " + _vm.Playlist.Count + " track(s)"; }
+        catch (Exception ex) { return "Export failed: " + ex.Message; }
+    }
+
+    public void Enqueue(string path) { Queue.Add(new MediaItem(path)); _vm.Status = "Added to queue"; }
+    public void QueueNext(string path) { Queue.Insert(0, new MediaItem(path)); _vm.Status = "Plays next"; }
+    public void MoveQueue(MediaItem m, int delta)
+    {
+        int i = Queue.IndexOf(m), t = i + delta;
+        if (i >= 0 && t >= 0 && t < Queue.Count) Queue.Move(i, t);
+    }
+
+    [RelayCommand] private void ToggleShuffle() => Shuffle = !Shuffle;
+    [RelayCommand] private void CycleRepeat() => Repeat = (Repeat + 1) % 3;
+
+    /// <summary>Chooses the next track: queue first, then repeat-one, shuffle bag, or sequential order.</summary>
+    public string? Pick(bool auto)
+    {
+        if (Queue.Count > 0) { var q = Queue[0]; Queue.RemoveAt(0); return q.Path; }
+        var list = _vm.Playlist;
+        if (list.Count == 0) return null;
+        int cur = _vm.Selected == null ? -1 : list.IndexOf(_vm.Selected);
+        if (auto && Repeat == 2 && cur >= 0) return list[cur].Path;
+        if (Shuffle)
+        {
+            var set = list.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _bag.RemoveAll(p => !set.Contains(p));
+            if (_bag.Count == 0)
+            {
+                if (_cycle && auto && Repeat == 0) { _cycle = false; return null; }
+                var now = _vm.Selected?.Path;
+                _bag = list.Select(m => m.Path).Where(p => list.Count == 1 || !string.Equals(p, now, StringComparison.OrdinalIgnoreCase)).ToList();
+                _cycle = true;
+            }
+            int k = Random.Shared.Next(_bag.Count); var pick = _bag[k]; _bag.RemoveAt(k); return pick;
+        }
+        int next = cur + 1;
+        if (next >= list.Count) { if (Repeat == 0) return null; next = 0; }
+        return list[next].Path;
+    }
+}

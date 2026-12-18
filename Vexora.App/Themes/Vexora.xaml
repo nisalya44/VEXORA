@@ -5,6 +5,7 @@
  <BooleanToVisibilityConverter x:Key="Vis"/>
  <app:FileNameConverter x:Key="FileName"/>
  <app:SizeConverter x:Key="Size"/>
+ <app:SameItemConverter x:Key="Same"/>
 
  <Geometry x:Key="IcoPlayPause">M3,2.5 L9,8 L3,13.5 Z M11,2.5 H13.5 V13.5 H11 Z</Geometry>
  <Geometry x:Key="IcoStop">M3.5,3.5 H12.5 V12.5 H3.5 Z</Geometry>

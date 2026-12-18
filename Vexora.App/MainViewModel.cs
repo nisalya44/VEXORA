@@ -18,6 +18,23 @@ public partial class MainViewModel : ObservableObject
 
     public ObservableCollection<MediaItem> Playlist { get; } = new();
     public event Action<string>? Opened;
+    public Func<bool, string?>? NextPicker;
+    public object? Manager { get; set; }
+    private long _startTick;
+
+    private void GoNext(bool auto)
+    {
+        if (auto && Environment.TickCount64 - _startTick < 1500) return; // ignore stale or duplicate end events
+        string? path = NextPicker != null ? NextPicker(auto) : (_index + 1 < Playlist.Count ? Playlist[_index + 1].Path : null);
+        if (path != null) PlayPath(path);
+    }
+
+    public void PlayPath(string path)
+    {
+        int i = Playlist.ToList().FindIndex(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (i < 0) { Playlist.Add(new MediaItem(path)); i = Playlist.Count - 1; }
+        Start(i);
+    }
     [ObservableProperty] private MediaItem? selected;
     [ObservableProperty] private string status = "Ready";
     [ObservableProperty] private bool showPlaylist;
@@ -27,7 +44,7 @@ public partial class MainViewModel : ObservableObject
         _player = player;
         var ui = Dispatcher.CurrentDispatcher;
         // VLC raises events on its own thread; hop to the UI thread.
-        player.Ended += () => ui.BeginInvoke(Next);
+        player.Ended += () => ui.BeginInvoke(() => GoNext(true));
         player.Failed += () => ui.BeginInvoke(() => Status = "Can't play this file");
         _timer.Tick += (_, _) =>
         {
@@ -47,15 +64,20 @@ public partial class MainViewModel : ObservableObject
 
     public void Add(IEnumerable<string> paths)
     {
-        int first = Playlist.Count;
-        foreach (var p in paths.Where(File.Exists)) Playlist.Add(new MediaItem(p));
-        if (Playlist.Count > first) Start(first);
+        int first = Playlist.Count; string? existing = null;
+        foreach (var p in paths.Where(File.Exists))
+        {
+            if (Playlist.Any(m => string.Equals(m.Path, p, StringComparison.OrdinalIgnoreCase))) { existing ??= p; continue; }
+            Playlist.Add(new MediaItem(p));
+        }
+        if (Playlist.Count > first) Start(first); else if (existing != null) PlayPath(existing);
     }
 
     public void Start(int i)
     {
         if (i < 0 || i >= Playlist.Count) return;
         _index = i;
+        _startTick = Environment.TickCount64;
         Selected = Playlist[i];
         if (!File.Exists(Selected.Path)) { Status = "File not found"; return; }
         Status = Selected.Name;
@@ -74,8 +96,8 @@ public partial class MainViewModel : ObservableObject
     }
     [RelayCommand] private void ToggleSubtitles() => Status = _player.ToggleSubtitles();
     [RelayCommand] private void Stop() => _player.Stop();
-    [RelayCommand] private void Next() => Start(_index + 1);
-    [RelayCommand] private void Previous() => Start(_index - 1);
+    [RelayCommand] private void Next() => GoNext(false);
+    [RelayCommand] private void Previous() => Start((Selected == null ? 0 : Playlist.IndexOf(Selected)) - 1);
     [RelayCommand] private void Mute() => _player.Mute = !_player.Mute;
     [RelayCommand] private void VolumeStep(string d) => Volume = Math.Clamp(Volume + int.Parse(d), 0, 100);
     [RelayCommand] private void SetSpeed(string s) => Speed = double.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
