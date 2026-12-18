@@ -13,6 +13,8 @@ public partial class MainWindow : Window
     private readonly MainViewModel _vm;
     private readonly LibraryViewModel _lib;
     private readonly PlaylistManager _mgr;
+    private readonly AvManager _av;
+    private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin;
     private Point _dragStart; private MediaItem? _dragItem;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
 
@@ -23,16 +25,17 @@ public partial class MainWindow : Window
         _vm = new MainViewModel(_player);
         _mgr = new PlaylistManager(_vm, store);
         _vm.Manager = _mgr;
+        _av = new AvManager(_vm, _player, store);
         DataContext = _vm;
         Overlay.DataContext = _vm;
         _lib = new LibraryViewModel(store, new MediaScanner());
         LibPanel.DataContext = _lib;
         RecentPanel.DataContext = _lib;
         _vm.Opened += _lib.Record;
-        Loaded += async (_, _) => { await _mgr.LoadAsync(); await _lib.LoadAsync(); };
+        Loaded += async (_, _) => { await _mgr.LoadAsync(); await _lib.LoadAsync(); await _av.LoadAsync(); };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
-        Closed += (_, _) => { _mgr.Flush(); _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
+        Closed += (_, _) => { _mgr.Flush(); _av.Flush(); _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
     }
 
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
@@ -175,7 +178,7 @@ public partial class MainWindow : Window
     }
     private void Subtitle(object s, RoutedEventArgs e)
     {
-        foreach (var f in Pick("Subtitles|*.srt;*.ass;*.ssa;*.vtt;*.sub")) _vm.AddSubtitle(f);
+        foreach (var f in Pick("Subtitles|*.srt;*.ass;*.ssa;*.vtt;*.sub;*.idx;*.smi;*.sup|All files|*.*")) _av.AddSubtitleFile(f);
     }
     private void Snapshot(object s, RoutedEventArgs e)
     {
@@ -206,8 +209,84 @@ public partial class MainWindow : Window
         else if (e.Key == Key.F) ToggleFullscreen();
         else if (e.Key == Key.Escape && WindowStyle == WindowStyle.None) ToggleFullscreen();
         else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) _vm.Add(Pick(Media));
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.S) _vm.ToggleSubtitlesCommand.Execute(null);
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.V) _av.CycleSubtitle();
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.B) _av.CycleAudio();
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.J) _av.AdjustAudioDelay(-50);
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.K) _av.AdjustAudioDelay(50);
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.G) _av.AdjustSubtitleDelay(-50);
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.H) _av.AdjustSubtitleDelay(50);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.D0 || e.Key == Key.NumPad0)) _av.ResetSync();
         else return;
         e.Handled = true;
+    }
+
+    // ---- Phase 2D: audio and subtitle menus, tools and shortcuts ----
+    private static MenuItem Entry(string header, bool isChecked, RoutedEventHandler? click, bool enabled = true)
+    {
+        var mi = new MenuItem { Header = header.Replace("_", "__"), IsChecked = isChecked, IsEnabled = enabled };
+        if (click != null) mi.Click += click;
+        return mi;
+    }
+    private void AudioTracksOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, AudioTrackMenu)) return;
+        _av.RefreshTracks();
+        var m = AudioTrackMenu; m.Items.Clear();
+        if (!_av.AudioTracks.Any(t => t.Id >= 0)) { m.Items.Add(Entry("(no audio tracks in this media)", false, null, false)); return; }
+        m.Items.Add(Entry(_av.AudioSummary, false, null, false));
+        m.Items.Add(new Separator());
+        m.Items.Add(Entry("Default track (first)", false, (_, _) => _av.SelectDefaultAudio()));
+        foreach (var t in _av.AudioTracks) { var id = t.Id; m.Items.Add(Entry(t.Label, t.IsActive, (_, _) => _av.SelectAudio(id))); }
+    }
+    private void SubTracksOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, SubTrackMenu)) return;
+        _av.RefreshTracks();
+        var m = SubTrackMenu; m.Items.Clear();
+        if (!_av.SubtitleTracks.Any(t => t.Id >= 0)) { m.Items.Add(Entry("(no subtitle tracks - use Add Subtitle File)", false, null, false)); return; }
+        m.Items.Add(Entry(_av.SubtitleSummary, false, null, false));
+        m.Items.Add(new Separator());
+        foreach (var t in _av.SubtitleTracks) { var id = t.Id; m.Items.Add(Entry(t.Label, t.IsActive, (_, _) => _av.SelectSubtitle(id))); }
+    }
+    private void DevicesOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, AudioDeviceMenu)) return;
+        _av.RefreshDevices();
+        var m = AudioDeviceMenu; m.Items.Clear();
+        var named = _av.Devices.Where(d => d.Id.Length > 0).ToList();
+        if (named.Count == 0) { m.Items.Add(Entry("(device list unavailable)", false, null, false)); return; }
+        m.Items.Add(Entry("Automatic (system default)", _av.PreferredDevice == null, (_, _) => _av.SelectDevice(null)));
+        m.Items.Add(new Separator());
+        foreach (var d in named) { var id = d.Id; m.Items.Add(Entry(d.Name, d.IsActive && _av.PreferredDevice != null, (_, _) => _av.SelectDevice(id))); }
+    }
+    private void NextAudio(object s, RoutedEventArgs e) => _av.CycleAudio();
+    private void NextSubtitle(object s, RoutedEventArgs e) => _av.CycleSubtitle();
+    private void AudioDelayUp(object s, RoutedEventArgs e) => _av.AdjustAudioDelay(50);
+    private void AudioDelayDown(object s, RoutedEventArgs e) => _av.AdjustAudioDelay(-50);
+    private void SubDelayUp(object s, RoutedEventArgs e) => _av.AdjustSubtitleDelay(50);
+    private void SubDelayDown(object s, RoutedEventArgs e) => _av.AdjustSubtitleDelay(-50);
+    private void ResetSync(object s, RoutedEventArgs e) => _av.ResetSync();
+    private void ShowEqualizer(object s, RoutedEventArgs e)
+    {
+        if (_eqWin != null) { _eqWin.Activate(); return; }
+        _eqWin = new EqualizerWindow(_av) { Owner = this };
+        _eqWin.Closed += (_, _) => _eqWin = null;
+        _eqWin.Show();
+    }
+    private void ShowSync(object s, RoutedEventArgs e)
+    {
+        if (_syncWin != null) { _syncWin.Activate(); return; }
+        _syncWin = new SyncWindow(_av) { Owner = this };
+        _syncWin.Closed += (_, _) => _syncWin = null;
+        _syncWin.Show();
+    }
+    private void ShowSubSettings(object s, RoutedEventArgs e)
+    {
+        if (_subWin != null) { _subWin.Activate(); return; }
+        _subWin = new SubtitleSettingsWindow(_av) { Owner = this };
+        _subWin.Closed += (_, _) => _subWin = null;
+        _subWin.Show();
     }
     private void Quit(object s, RoutedEventArgs e) => Close();
     private void About(object s, RoutedEventArgs e) => MessageBox.Show(this, "VEXORA 0.1\nPowered by LibVLC", "About VEXORA");

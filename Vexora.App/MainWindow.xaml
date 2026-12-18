@@ -25,6 +25,16 @@
     <MenuItem Header="Jump to Time" IsEnabled="False"/>
    </MenuItem>
    <MenuItem Header="_Audio">
+    <MenuItem x:Name="AudioTrackMenu" Header="Audio Tracks" SubmenuOpened="AudioTracksOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
+    <MenuItem Header="Next Audio Track" InputGestureText="B" Click="NextAudio"/>
+    <MenuItem x:Name="AudioDeviceMenu" Header="Output Device" SubmenuOpened="DevicesOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
+    <MenuItem Header="Equalizer..." Click="ShowEqualizer"/>
+    <Separator/>
+    <MenuItem Header="Audio Delay +50 ms" InputGestureText="K" Click="AudioDelayUp"/>
+    <MenuItem Header="Audio Delay -50 ms" InputGestureText="J" Click="AudioDelayDown"/>
+    <MenuItem Header="Synchronization..." Click="ShowSync"/>
+    <MenuItem Header="Reset Synchronization" InputGestureText="Ctrl+0" Click="ResetSync"/>
+    <Separator/>
     <MenuItem Header="Mute" Command="{Binding MuteCommand}"/>
     <MenuItem Header="Volume Up" Command="{Binding VolumeStepCommand}" CommandParameter="5"/>
     <MenuItem Header="Volume Down" Command="{Binding VolumeStepCommand}" CommandParameter="-5"/>
@@ -33,7 +43,19 @@
     <MenuItem Header="Fullscreen" Click="Fullscreen"/>
     <MenuItem Header="Snapshot..." Click="Snapshot"/>
    </MenuItem>
-   <MenuItem Header="Subti_tle"><MenuItem Header="Add Subtitle File..." Click="Subtitle"/><MenuItem Header="Enable / Disable Subtitles" Command="{Binding ToggleSubtitlesCommand}"/></MenuItem>
+   <MenuItem Header="Subti_tle">
+    <MenuItem x:Name="SubTrackMenu" Header="Subtitle Tracks" SubmenuOpened="SubTracksOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
+    <MenuItem Header="Next Subtitle Track" InputGestureText="V" Click="NextSubtitle"/>
+    <MenuItem Header="Add Subtitle File..." Click="Subtitle"/>
+    <MenuItem Header="Enable / Disable Subtitles" InputGestureText="S" Command="{Binding ToggleSubtitlesCommand}"/>
+    <Separator/>
+    <MenuItem Header="Subtitle Delay +50 ms" InputGestureText="H" Click="SubDelayUp"/>
+    <MenuItem Header="Subtitle Delay -50 ms" InputGestureText="G" Click="SubDelayDown"/>
+    <MenuItem Header="Synchronization..." Click="ShowSync"/>
+    <MenuItem Header="Reset Synchronization" InputGestureText="Ctrl+0" Click="ResetSync"/>
+    <Separator/>
+    <MenuItem Header="Subtitle Appearance..." Click="ShowSubSettings"/>
+   </MenuItem>
    <MenuItem Header="Tool_s">
     <MenuItem Header="Media Information" IsEnabled="False"/>
     <MenuItem Header="Preferences" IsEnabled="False"/>
@@ -70,7 +92,7 @@
       <ComboBox Width="68" Height="30" VerticalAlignment="Center" Margin="0,0,6,0" SelectedItem="{Binding Speed}" ItemStringFormat="{}{0}x" ToolTip="Playback speed">
        <sys:Double>0.5</sys:Double><sys:Double>0.75</sys:Double><sys:Double>1</sys:Double><sys:Double>1.25</sys:Double><sys:Double>1.5</sys:Double><sys:Double>2</sys:Double>
       </ComboBox>
-      <Button Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
+      <Button Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off (S)"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding MuteCommand}" ToolTip="Mute"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoVolume}"/></Button>
       <Slider Width="96" Maximum="100" Value="{Binding Volume}" VerticalAlignment="Center" Margin="2,0,10,0"/>
       <Button Style="{StaticResource IconButton}" Command="{Binding TogglePlaylistCommand}" ToolTip="Playlist"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}"/></Button>

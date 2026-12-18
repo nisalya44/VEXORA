@@ -21,6 +21,8 @@ public interface ILibraryStore
     Task SaveRecentAsync(IEnumerable<RecentEntry> recent);
     Task<PlaylistState> LoadPlaylistsAsync();
     Task SavePlaylistsAsync(PlaylistState state);
+    Task<AppSettings> LoadSettingsAsync();
+    Task SaveSettingsAsync(AppSettings settings);
 }
 
 public interface IMediaScanner
