@@ -48,6 +48,8 @@ public sealed class JsonLibraryStore : ILibraryStore
     public Task SaveRecentAsync(IEnumerable<RecentEntry> recent) => WriteAsync("recent.json", recent.ToList());
     public Task<PlaylistState> LoadPlaylistsAsync() => ReadAsync<PlaylistState>("playlists.json");
     public Task SavePlaylistsAsync(PlaylistState state) => WriteAsync("playlists.json", state);
+    public async Task<AppSettings> LoadSettingsAsync() => (await ReadAsync<AppSettings>("settings.json")).Sanitize();
+    public Task SaveSettingsAsync(AppSettings settings) => WriteAsync("settings.json", settings);
 }
 
 public sealed class MediaScanner : IMediaScanner

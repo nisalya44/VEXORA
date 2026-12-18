@@ -1,4 +1,5 @@
 using LibVLCSharp.Shared;
+using LibVLCSharp.Shared.Structures;
 using Vexora.Core;
 namespace Vexora.Infrastructure;
 
@@ -8,7 +9,17 @@ public sealed class VlcPlayer : IPlayer
     public MediaPlayer Native { get; }
     public event Action? Ended;
     public event Action? Failed;
+    public event Action? MediaStarted;
+    public event Action? TracksChanged;
+    public event Action? DevicesChanged;
     private int _lastSpu = -1;
+    private string? _path;
+    private float? _resume;
+    private Equalizer? _eq;
+    private List<float>? _bands;
+    private List<string>? _presets;
+
+    public SubtitleStyle SubtitleStyle { get; set; } = new();
 
     public VlcPlayer()
     {
@@ -17,6 +28,11 @@ public sealed class VlcPlayer : IPlayer
         Native = new MediaPlayer(_vlc) { EnableKeyInput = false, EnableMouseInput = false };
         Native.EndReached += (_, _) => Ended?.Invoke();
         Native.EncounteredError += (_, _) => Failed?.Invoke();
+        Native.Playing += OnPlaying;
+        Native.ESAdded += (_, _) => TracksChanged?.Invoke();
+        Native.ESDeleted += (_, _) => TracksChanged?.Invoke();
+        Native.ESSelected += (_, _) => TracksChanged?.Invoke();
+        Native.AudioDevice += (_, _) => DevicesChanged?.Invoke();
     }
 
     public bool IsPlaying => Native.IsPlaying;
@@ -29,9 +45,23 @@ public sealed class VlcPlayer : IPlayer
 
     public void Play(string path)
     {
+        _path = path;
         using var media = new Media(_vlc, path, FromType.FromPath);
+        AddStyleOptions(media);
         Native.Play(media);
     }
+
+    // Raised on LibVLC's thread, so never call back into LibVLC from here directly.
+    private void OnPlaying(object? sender, EventArgs e)
+    {
+        MediaStarted?.Invoke();
+        if (_resume is float p)
+        {
+            _resume = null;
+            if (p > 0.001f) _ = Task.Run(async () => { await Task.Delay(300); try { if (Native.IsSeekable) Native.Position = p; } catch { } });
+        }
+    }
+
     public void TogglePause() => Native.Pause();
     public void Stop() => Native.Stop();
     public bool AddSubtitle(string path) => Native.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, true);
@@ -44,5 +74,103 @@ public sealed class VlcPlayer : IPlayer
         Native.SetSpu(id.Value);
         return "Subtitles on";
     }
-    public void Dispose() { Ended = null; Failed = null; Native.Stop(); Native.Dispose(); _vlc.Dispose(); }
+
+    // ---- tracks ----
+    private static IReadOnlyList<TrackInfo> Convert(Func<TrackDescription[]> get)
+    {
+        try { return get().Select(t => new TrackInfo(t.Id, t.Name ?? "")).ToList(); }
+        catch { return Array.Empty<TrackInfo>(); }
+    }
+    public IReadOnlyList<TrackInfo> AudioTracks => Convert(() => Native.AudioTrackDescription);
+    public int AudioTrack => Native.AudioTrack;
+    public bool SetAudioTrack(int id) => Native.SetAudioTrack(id);
+    public IReadOnlyList<TrackInfo> SubtitleTracks => Convert(() => Native.SpuDescription);
+    public int SubtitleTrack => Native.Spu;
+    public bool SetSubtitleTrack(int id) { if (id >= 0) _lastSpu = id; return Native.SetSpu(id); }
+
+    // ---- delays: LibVLC uses microseconds, the app uses milliseconds ----
+    public long AudioDelayMs { get => Native.AudioDelay / 1000; set => Native.SetAudioDelay(value * 1000L); }
+    public long SubtitleDelayMs { get => Native.SpuDelay / 1000; set => Native.SetSpuDelay(value * 1000L); }
+
+    // ---- equalizer ----
+    public IReadOnlyList<float> EqBandFrequencies => _bands ??= ReadEq(e => Enumerable.Range(0, (int)e.BandCount).Select(i => e.BandFrequency((uint)i)).ToList());
+    public IReadOnlyList<string> EqPresets => _presets ??= ReadEq(e => Enumerable.Range(0, (int)e.PresetCount).Select(i => e.PresetName((uint)i) ?? $"Preset {i + 1}").ToList());
+
+    private static List<T> ReadEq<T>(Func<Equalizer, List<T>> read)
+    {
+        try { using var e = new Equalizer(); return read(e); }
+        catch { return new List<T>(); }
+    }
+
+    public EqSettings? EqPreset(int index)
+    {
+        try
+        {
+            using var e = new Equalizer((uint)index);
+            var s = new EqSettings { Preset = index, Preamp = e.Preamp };
+            for (uint i = 0; i < EqSettings.BandCount && i < e.BandCount; i++) s.Gains[i] = e.Amp(i);
+            return s;
+        }
+        catch { return null; }
+    }
+
+    public bool ApplyEqualizer(EqSettings? s)
+    {
+        try
+        {
+            if (s == null || !s.Enabled)
+            {
+                var ok = Native.UnsetEqualizer();
+                _eq?.Dispose(); _eq = null;
+                return ok;
+            }
+            var eq = new Equalizer();
+            eq.SetPreamp(s.Preamp);
+            for (uint i = 0; i < s.Gains.Length && i < eq.BandCount; i++) eq.SetAmp(s.Gains[i], i);
+            bool r = Native.SetEqualizer(eq);
+            _eq?.Dispose(); _eq = eq;
+            return r;
+        }
+        catch { return false; }
+    }
+
+    // ---- output devices ----
+    public IReadOnlyList<AudioDeviceInfo> AudioDevices
+    {
+        get
+        {
+            try { return Native.AudioOutputDeviceEnum.Select(d => new AudioDeviceInfo(d.DeviceIdentifier ?? "", d.Description ?? d.DeviceIdentifier ?? "")).ToList(); }
+            catch { return Array.Empty<AudioDeviceInfo>(); }
+        }
+    }
+    public string? CurrentAudioDevice { get { try { return Native.OutputDevice; } catch { return null; } } }
+    public bool SetAudioDevice(string id) { try { Native.SetOutputDevice(id); return true; } catch { return false; } }
+
+    // ---- subtitle appearance (LibVLC text-renderer options are read when media opens) ----
+    private void AddStyleOptions(Media m)
+    {
+        var s = SubtitleStyle; var d = new SubtitleStyle();
+        if (s.FontSize != d.FontSize && s.FontSize > 0) m.AddOption($":freetype-fontsize={s.FontSize}");
+        if (!string.Equals(s.Color, d.Color, StringComparison.OrdinalIgnoreCase))
+            m.AddOption($":freetype-color={System.Convert.ToInt32(s.Color.TrimStart('#'), 16)}");
+        if (s.Bold) m.AddOption(":freetype-bold");
+        if (s.Outline != d.Outline) m.AddOption($":freetype-outline-thickness={s.Outline}");
+        if (s.Shadow) m.AddOption(":freetype-shadow-opacity=255");
+        if (s.BackgroundOpacity > 0) { m.AddOption($":freetype-background-opacity={s.BackgroundOpacity}"); m.AddOption(":freetype-background-color=0"); }
+        if (s.Margin > 0) m.AddOption($":sub-margin={s.Margin}");
+    }
+
+    public bool ReopenWithSubtitleStyle()
+    {
+        if (_path == null || Native.Length <= 0) return false;
+        _resume = Native.Position;
+        Play(_path);
+        return true;
+    }
+
+    public void Dispose()
+    {
+        Ended = null; Failed = null; MediaStarted = null; TracksChanged = null; DevicesChanged = null;
+        Native.Stop(); _eq?.Dispose(); Native.Dispose(); _vlc.Dispose();
+    }
 }
