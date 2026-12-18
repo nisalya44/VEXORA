@@ -1,7 +1,9 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
+using Vexora.Core;
 using Vexora.Infrastructure;
 namespace Vexora.App;
 
@@ -9,17 +11,63 @@ public partial class MainWindow : Window
 {
     private readonly VlcPlayer _player = new();
     private readonly MainViewModel _vm;
+    private readonly LibraryViewModel _lib;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = _vm = new MainViewModel(_player);
+        Overlay.DataContext = _vm;
+        _lib = new LibraryViewModel(new JsonLibraryStore(), new MediaScanner());
+        LibPanel.DataContext = _lib;
+        RecentPanel.DataContext = _lib;
+        _vm.Opened += _lib.Record;
+        Loaded += async (_, _) => await _lib.LoadAsync();
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
         Closed += (_, _) => { _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
     }
 
+    private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
+    private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }
+    private async void AddLibraryFolder(object s, RoutedEventArgs e)
+    {
+        var d = new OpenFolderDialog();
+        if (d.ShowDialog(this) == true) await _lib.AddFolderAsync(d.FolderName);
+    }
+    private void PlayPath(string path)
+    {
+        if (!File.Exists(path)) { _vm.Status = "File not found: " + Path.GetFileName(path); return; }
+        int i = _vm.Playlist.ToList().FindIndex(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (i >= 0) _vm.Start(i); else _vm.Add(new[] { path });
+    }
+    private void LibPlay(object s, MouseButtonEventArgs e) { if (((ListBox)s).SelectedItem is LibraryItem i) PlayPath(i.Path); }
+    private void RecentPlay(object s, MouseButtonEventArgs e)
+    {
+        if (((ListBox)s).SelectedItem is not RecentEntry r) return;
+        if (File.Exists(r.Path)) PlayPath(r.Path);
+        else if (MessageBox.Show(this, "This file was moved or deleted.\nRemove it from recent history?", "File not found", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _lib.RemoveRecent(r);
+    }
+    private void RemoveRecent(object s, RoutedEventArgs e) { if (((FrameworkElement)s).DataContext is RecentEntry r) _lib.RemoveRecent(r); }
+    private void RemoveFolder(object s, RoutedEventArgs e) { if (((FrameworkElement)s).DataContext is string f) _ = _lib.RemoveFolderAsync(f); }
+    private void ClearRecent(object s, RoutedEventArgs e) => _lib.ClearRecent();
+    private void RecentOpened(object s, RoutedEventArgs e)
+    {
+        RecentMenu.Items.Clear();
+        foreach (var r in _lib.Recent.Take(15))
+        {
+            var path = r.Path;
+            var mi = new MenuItem { Header = r.Name.Replace("_", "__") };
+            mi.Click += (_, _) => PlayPath(path);
+            RecentMenu.Items.Add(mi);
+        }
+        if (RecentMenu.Items.Count == 0) { RecentMenu.Items.Add(new MenuItem { Header = "(empty)", IsEnabled = false }); return; }
+        RecentMenu.Items.Add(new Separator());
+        var clear = new MenuItem { Header = "Clear Recent History" };
+        clear.Click += ClearRecent;
+        RecentMenu.Items.Add(clear);
+    }
     private string[] Pick(string filter, bool many = false)
     {
         var d = new OpenFileDialog { Filter = filter, Multiselect = many };
@@ -70,6 +118,7 @@ public partial class MainWindow : Window
     }
     private void Keys(object s, KeyEventArgs e)
     {
+        if (e.OriginalSource is System.Windows.Controls.TextBox) return;
         if (e.Key == Key.Space) _vm.PlayPauseCommand.Execute(null);
         else if (e.Key == Key.F) ToggleFullscreen();
         else if (e.Key == Key.Escape && WindowStyle == WindowStyle.None) ToggleFullscreen();
