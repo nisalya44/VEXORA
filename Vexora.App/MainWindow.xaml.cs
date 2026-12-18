@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _vm = new MainViewModel(_player);
+        Overlay.DataContext = _vm;
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
         Closed += (_, _) => { _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
