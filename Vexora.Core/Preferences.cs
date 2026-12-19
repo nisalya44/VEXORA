@@ -162,6 +162,13 @@ public static class ShortcutActions
         new("SubDelayDown", "Subtitle delay -50 ms", "Subtitles", "G"),
         new("SubDelayUp", "Subtitle delay +50 ms", "Subtitles", "H"),
         new("ResetSync", "Reset audio and subtitle delay", "Subtitles", "Ctrl+D0"),
+        new("JumpToTime", "Jump to time", "Playback", "Ctrl+T"),
+        new("PrevChapter", "Previous chapter", "Playback", "Ctrl+PageUp"),
+        new("NextChapter", "Next chapter", "Playback", "Ctrl+PageDown"),
+        new("AddBookmark", "Add bookmark", "Bookmarks", "Ctrl+B"),
+        new("PrevBookmark", "Previous bookmark", "Bookmarks", "Ctrl+Left"),
+        new("NextBookmark", "Next bookmark", "Bookmarks", "Ctrl+Right"),
+        new("ShowBookmarks", "Show bookmarks", "Bookmarks", "Ctrl+Shift+B"),
         new("OpenFile", "Open file", "General", "Ctrl+O"),
         new("OpenPreferences", "Open Preferences", "General", "Ctrl+OemComma"),
     };
@@ -294,6 +301,63 @@ public sealed class SessionState
     public WindowBounds? PreferencesWindow { get; set; }
     public List<ResumePoint> ResumePoints { get; set; } = new();
 
+    /// <summary>Phase 3B. Bookmarks are application data, not preferences: "reset preferences" and backup import never touch this list.</summary>
+    public List<Bookmark> Bookmarks { get; set; } = new();
+
+    /// <summary>Highest valid side-panel tab index (Playlist, Library, Recent, Queue, Bookmarks).</summary>
+    public const int MaxPanelTab = 4;
+
+    /// <summary>The bookmarks of one media file, oldest position first.</summary>
+    public List<Bookmark> BookmarksFor(string path)
+    {
+        var n = BookmarkRules.NormalizePath(path);
+        return Bookmarks.Where(b => string.Equals(b.Path, n, StringComparison.OrdinalIgnoreCase)).OrderBy(b => b.TimeMs).ThenBy(b => b.Created).ToList();
+    }
+
+    /// <summary>Adds a bookmark. Returns null with a reason when it is refused (no path, bad time, duplicate position, limits).</summary>
+    public Bookmark? AddBookmark(string path, long timeMs, string? name, string? note, out string error)
+    {
+        error = "";
+        var n = BookmarkRules.NormalizePath(path);
+        if (n.Length == 0) { error = "No media is open."; return null; }
+        if (timeMs < 0 || timeMs > BookmarkRules.MaxTimeMs) { error = "That position is not valid."; return null; }
+        var mine = BookmarksFor(n);
+        if (mine.Count >= BookmarkRules.MaxPerMedia) { error = $"This media already has the maximum of {BookmarkRules.MaxPerMedia} bookmarks."; return null; }
+        if (Bookmarks.Count >= BookmarkRules.MaxTotal) { error = $"The maximum of {BookmarkRules.MaxTotal} bookmarks is reached."; return null; }
+        var near = mine.FirstOrDefault(b => Math.Abs(b.TimeMs - timeMs) < BookmarkRules.DuplicateWindowMs);
+        if (near != null) { error = $"There is already a bookmark here: {TimeFormat.Format(near.TimeMs)} - {near.Name}"; return null; }
+        var clean = BookmarkRules.CleanText(name, BookmarkRules.MaxName, false);
+        var b = new Bookmark
+        {
+            Path = n, TimeMs = timeMs,
+            Name = clean.Length > 0 ? clean : BookmarkRules.DefaultName(mine),
+            Note = BookmarkRules.CleanText(note, BookmarkRules.MaxNote, true),
+            Created = DateTime.Now, Modified = DateTime.Now,
+        };
+        Bookmarks.Add(b);
+        return b;
+    }
+
+    public bool UpdateBookmark(string id, string? name, string? note)
+    {
+        var b = Bookmarks.FirstOrDefault(x => x.Id == id);
+        if (b == null) return false;
+        var clean = BookmarkRules.CleanText(name, BookmarkRules.MaxName, false);
+        b.Name = clean.Length > 0 ? clean : BookmarkRules.DefaultName(BookmarksFor(b.Path).Where(x => x.Id != id));
+        b.Note = BookmarkRules.CleanText(note, BookmarkRules.MaxNote, true);
+        b.Modified = DateTime.Now;
+        return true;
+    }
+
+    public bool RemoveBookmark(string id) => Bookmarks.RemoveAll(b => b.Id == id) > 0;
+
+    /// <summary>Removes every bookmark of one media file and returns how many were removed.</summary>
+    public int ClearBookmarks(string path)
+    {
+        var n = BookmarkRules.NormalizePath(path);
+        return Bookmarks.RemoveAll(b => string.Equals(b.Path, n, StringComparison.OrdinalIgnoreCase));
+    }
+
     public ResumePoint? FindResume(string path) =>
         ResumePoints.FirstOrDefault(r => string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
 
@@ -311,7 +375,7 @@ public sealed class SessionState
 
     public SessionState Sanitize()
     {
-        PanelTab = Math.Clamp(PanelTab, 0, 3);
+        PanelTab = Math.Clamp(PanelTab, 0, MaxPanelTab);
         if (Window != null && !Window.IsValid()) Window = null;
         if (PreferencesWindow != null && !PreferencesWindow.IsValid()) PreferencesWindow = null;
         if (string.IsNullOrWhiteSpace(LastMediaPath)) LastMediaPath = null;
@@ -321,7 +385,38 @@ public sealed class SessionState
             .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Path) && double.IsFinite(r.Position) && r.Position > 0 && r.Position < 1 && r.TimeMs >= 0)
             .Where(r => seen.Add(r.Path))
             .Take(MaxResumePoints).ToList();
+        SanitizeBookmarks();
         return this;
+    }
+
+    /// <summary>Drops damaged records and repairs the rest. Older files have no Bookmarks property at all and simply get an empty list.</summary>
+    private void SanitizeBookmarks()
+    {
+        Bookmarks ??= new();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var positions = new HashSet<(string, long)>();
+        var perMedia = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var clean = new List<Bookmark>();
+        var now = DateTime.Now;
+        foreach (var b in Bookmarks)
+        {
+            if (b == null || clean.Count >= BookmarkRules.MaxTotal) continue;
+            var path = BookmarkRules.NormalizePath(b.Path);
+            if (path.Length == 0 || b.TimeMs < 0 || b.TimeMs > BookmarkRules.MaxTimeMs) continue;
+            if (!positions.Add((path.ToLowerInvariant(), b.TimeMs))) continue;
+            perMedia.TryGetValue(path, out int count);
+            if (count >= BookmarkRules.MaxPerMedia) continue;
+            perMedia[path] = count + 1;
+            b.Path = path;
+            if (string.IsNullOrWhiteSpace(b.Id) || b.Id.Length > 64 || !ids.Add(b.Id)) { b.Id = Guid.NewGuid().ToString("N"); ids.Add(b.Id); }
+            var name = BookmarkRules.CleanText(b.Name, BookmarkRules.MaxName, false);
+            b.Name = name.Length > 0 ? name : "Bookmark";
+            b.Note = BookmarkRules.CleanText(b.Note, BookmarkRules.MaxNote, true);
+            if (b.Created == default || b.Created > now.AddDays(1)) b.Created = now;
+            if (b.Modified == default || b.Modified > now.AddDays(1) || b.Modified < b.Created) b.Modified = b.Created;
+            clean.Add(b);
+        }
+        Bookmarks = clean;
     }
 }
 

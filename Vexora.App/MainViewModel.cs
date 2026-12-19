@@ -17,6 +17,10 @@ public partial class MainViewModel : ObservableObject
     private bool _apply;
     private long _seekTick;
     private double? _pendingSeek;       // resume position waiting for the media to become seekable
+    private long? _pendingSeekMs;       // a bookmark / jump target waiting for the media to start (set by SeekToMs on a file that is not playing yet)
+    private readonly DispatcherTimer _uiTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(66) };   // timeline only: a cheap position read ~15x per second
+    private double _tlPos;
+    private long _lastLen;
     private int _seekTries;
     private long _lastPointTick;
     private int _appliedDefaultVolume;
@@ -70,6 +74,13 @@ public partial class MainViewModel : ObservableObject
                 // Done once playback is at (or past) the target; otherwise try again for a moment while LibVLC finishes opening the file.
                 if (_player.Position >= ps - 0.02 || ++_seekTries > 12) _pendingSeek = null;
             }
+            if (_pendingSeekMs is long pm && _player.IsPlaying && _player.Length > 0)
+            {
+                double f = Math.Clamp(pm / (double)_player.Length, 0, MaxSeekFraction(_player.Length));
+                _player.Position = (float)f;
+                _tlPos = f; _seekTick = Environment.TickCount64; OnPropertyChanged(nameof(TimelinePosition));
+                if (_player.Position >= f - 0.02 || ++_seekTries > 12) _pendingSeekMs = null;
+            }
             if (Environment.TickCount64 - _seekTick > 400) OnPropertyChanged(nameof(Position));
             OnPropertyChanged(nameof(Clock));
             if (Pb.ResumeMode != PlaybackSettings.ResumeNever && _player.IsPlaying && Environment.TickCount64 - _lastPointTick > 15_000)
@@ -79,6 +90,19 @@ public partial class MainViewModel : ObservableObject
             }
         };
         _timer.Start();
+        // The 250 ms timer above carries the playback logic (resume, defaults, saving). This one only keeps the timeline smooth:
+        // it reads the position and raises a change only when it actually moved, so a paused video costs almost nothing.
+        _uiTimer.Tick += (_, _) =>
+        {
+            if (Environment.TickCount64 - _seekTick > 400)
+            {
+                double p = _player.Position;
+                if (Math.Abs(p - _tlPos) > 0.00003) { _tlPos = p; OnPropertyChanged(nameof(TimelinePosition)); }
+            }
+            long len = _player.Length;
+            if (len != _lastLen) { _lastLen = len; OnPropertyChanged(nameof(DurationMs)); }
+        };
+        _uiTimer.Start();
     }
 
     // ---- defaults from Preferences ----
@@ -107,6 +131,45 @@ public partial class MainViewModel : ObservableObject
 
     public double Position { get => _player.Position; set { _seekTick = Environment.TickCount64; _player.Position = (float)value; } }
 
+    // ---- Phase 3B: timeline ----
+    /// <summary>Playback position 0..1 for the timeline. Updated ~15x per second, and immediately after a seek.</summary>
+    public double TimelinePosition => _tlPos;
+    /// <summary>Length of the media in milliseconds (0 when nothing is loaded).</summary>
+    public long DurationMs => _player.Length;
+    /// <summary>Current playback time in milliseconds.</summary>
+    public long CurrentTimeMs => _player.Time;
+    /// <summary>True when media is loaded and can be seeked (playing or paused, not stopped).</summary>
+    public bool HasLoadedMedia { get { try { return _player.Length > 0 && (_player.IsPlaying || _player.Time > 0); } catch { return false; } } }
+
+    /// <summary>Never seek into the last half second: LibVLC would immediately report the end of the file.</summary>
+    private static double MaxSeekFraction(long length) => length <= 0 ? 0 : Math.Max(0, (length - 500) / (double)length);
+
+    /// <summary>One native seek on the running media. Used when a drag on the timeline ends, never while it is in progress.</summary>
+    public void SeekFraction(double fraction)
+    {
+        long len = _player.Length;
+        if (len <= 0 || !HasLoadedMedia) { Status = "Nothing to seek in"; return; }
+        double f = Math.Clamp(double.IsFinite(fraction) ? fraction : 0, 0, MaxSeekFraction(len));
+        Position = f;                                           // also stamps _seekTick so the old position isn't drawn back for a moment
+        _tlPos = f; OnPropertyChanged(nameof(TimelinePosition));
+    }
+
+    /// <summary>
+    /// Jumps to a time. On a running or paused file this is a plain seek (no restart). If the selected file is not playing yet,
+    /// it is started and the jump is applied as soon as LibVLC can seek.
+    /// </summary>
+    public bool SeekToMs(long ms)
+    {
+        ms = Math.Max(0, ms);
+        if (HasLoadedMedia) { SeekFraction(ms / (double)Math.Max(1, _player.Length)); return true; }
+        if (Selected == null) { Status = "Open a video first"; return false; }
+        int i = Playlist.IndexOf(Selected);
+        if (i < 0) { Status = "Open a video first"; return false; }
+        Start(i, resume: false);
+        _pendingSeekMs = ms;
+        return true;
+    }
+
     /// <summary>Remembers the position of the file that is open (for resume and session restore). Safe to call at any time.</summary>
     public void SavePosition()
     {
@@ -119,12 +182,12 @@ public partial class MainViewModel : ObservableObject
         _settings.Save();
     }
 
-    public void Shutdown() { _timer.Stop(); _settings.Changed -= OnSettingsChanged; }
+    public void Shutdown() { _timer.Stop(); _uiTimer.Stop(); _settings.Changed -= OnSettingsChanged; }
 
     public string Clock => $"{Format(_player.Time)} / {Format(_player.Length)}";
     public int Volume { get => _volume; set { SetProperty(ref _volume, value); _player.Volume = value; } }
     public double Speed { get => _speed; set { SetProperty(ref _speed, value); _player.Rate = (float)value; } }
-    private static string Format(long ms) => TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss");
+    private static string Format(long ms) => TimeFormat.Format(ms);   // hours keep counting past 24: 25:15:30, never wraps
     public static string FormatTime(long ms) => Format(ms);
 
     public void Add(IEnumerable<string> paths)
@@ -175,7 +238,7 @@ public partial class MainViewModel : ObservableObject
         _startTick = Environment.TickCount64;
         _lastPointTick = Environment.TickCount64;
         Selected = Playlist[i];
-        _pendingSeek = null; _seekTries = 0;
+        _pendingSeek = null; _pendingSeekMs = null; _seekTries = 0;
         if (!File.Exists(Selected.Path)) { Status = "File not found"; return; }
         Status = Selected.Name;
         if (resume) _pendingSeek = ResolveResume(Selected);
@@ -209,7 +272,7 @@ public partial class MainViewModel : ObservableObject
     {
         // Stop means "I'm done with this file": forget where it was, so it starts from the beginning next time.
         if (Selected != null) { _settings.Current.Session.ClearResume(Selected.Path); _settings.Save(); }
-        _pendingSeek = null;
+        _pendingSeek = null; _pendingSeekMs = null;
         _player.Stop();
     }
     [RelayCommand] private void Next() => GoNext(false);
