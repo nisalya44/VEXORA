@@ -36,14 +36,13 @@ public partial class EqBand : ObservableObject
 public partial class AvManager : ObservableObject
 {
     private readonly IPlayer _player;
-    private readonly ILibraryStore _store;
+    private readonly SettingsService _settings;
     private readonly MainViewModel _vm;
     private readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
-    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _eqTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
     private readonly DispatcherTimer _trackTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly List<string> _external = new();
-    private AppSettings _s = new();
+    private AppSettings _s => _settings.Current;   // the one shared settings object; Phase 2E sections live in it too
     private bool _suppress, _keepState, _deviceActive;
     private (int Audio, int Sub)? _restore;
     private static readonly float[] FallbackBands = { 60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000 };
@@ -60,10 +59,9 @@ public partial class AvManager : ObservableObject
     [ObservableProperty] private long audioDelayMs;
     [ObservableProperty] private long subtitleDelayMs;
 
-    public AvManager(MainViewModel vm, IPlayer player, ILibraryStore store)
+    public AvManager(MainViewModel vm, IPlayer player, SettingsService settings)
     {
-        _vm = vm; _player = player; _store = store;
-        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _ = _store.SaveSettingsAsync(Snapshot()); };
+        _vm = vm; _player = player; _settings = settings;
         _eqTimer.Tick += (_, _) => { _eqTimer.Stop(); ApplyEqNow(); };
         _trackTimer.Tick += (_, _) => { _trackTimer.Stop(); RefreshTracks(); };
         // LibVLC raises these on its own threads: hop to the UI thread and coalesce bursts.
@@ -78,9 +76,8 @@ public partial class AvManager : ObservableObject
     private bool HasMedia => _player.IsPlaying || _player.Length > 0;
 
     // ---------- load / save ----------
-    public async Task LoadAsync()
+    public void Load()
     {
-        _s = (await _store.LoadSettingsAsync()).Sanitize();
         _player.SubtitleStyle = _s.Subtitle.Clone();
 
         var freqs = _player.EqBandFrequencies;
@@ -104,9 +101,25 @@ public partial class AvManager : ObservableObject
         RefreshTracks();
     }
 
-    private AppSettings Snapshot() => new() { AudioDevice = _s.AudioDevice, Eq = _s.Eq.Clone(), Subtitle = _s.Subtitle.Clone() };
-    private void Save() { _saveTimer.Stop(); _saveTimer.Start(); }
-    public void Flush() { _saveTimer.Stop(); _eqTimer.Stop(); _trackTimer.Stop(); var snap = Snapshot(); Task.Run(() => _store.SaveSettingsAsync(snap)).Wait(); }
+    private void Save() => _settings.Save();
+    /// <summary>Stops pending timers. The settings file itself is written by SettingsService.Flush.</summary>
+    public void Flush() { _eqTimer.Stop(); _trackTimer.Stop(); }
+
+    /// <summary>Re-reads equalizer, output device and subtitle style from the shared settings (after a backup import or reset) and applies them.</summary>
+    public void ReloadFromSettings()
+    {
+        _player.SubtitleStyle = _s.Subtitle.Clone();
+        _suppress = true;
+        EqEnabled = _s.Eq.Enabled;
+        Preamp = _s.Eq.Preamp;
+        for (int i = 0; i < Bands.Count && i < _s.Eq.Gains.Length; i++) Bands[i].Gain = _s.Eq.Gains[i];
+        SelectedPreset = _s.Eq.Preset < Presets.Count ? _s.Eq.Preset : -1;
+        _suppress = false;
+        OnPropertyChanged(nameof(PresetLabel));
+        ApplyEqNow();
+        _deviceActive = false;
+        RefreshDevices();
+    }
 
     // ---------- media lifecycle ----------
     private void OnMediaStarted()

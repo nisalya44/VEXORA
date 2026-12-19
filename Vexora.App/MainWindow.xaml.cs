@@ -1,7 +1,10 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using Vexora.Core;
 using Vexora.Infrastructure;
@@ -10,34 +13,183 @@ namespace Vexora.App;
 public partial class MainWindow : Window
 {
     private readonly VlcPlayer _player = new();
+    private readonly SettingsService _settings;
     private readonly MainViewModel _vm;
     private readonly LibraryViewModel _lib;
     private readonly PlaylistManager _mgr;
     private readonly AvManager _av;
-    private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin;
+    private readonly ShortcutMap _keys = new();
+    private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin;
     private Point _dragStart; private MediaItem? _dragItem;
+    private bool _syncingStartup;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
 
-    public MainWindow()
+    public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
         InitializeComponent();
-        var store = new JsonLibraryStore();
-        _vm = new MainViewModel(_player);
-        _mgr = new PlaylistManager(_vm, store);
+        _settings = settings;
+        ApplyWindowState();                       // before the first frame, so the window never jumps
+        _vm = new MainViewModel(_player, settings);
+        _mgr = new PlaylistManager(_vm, store, settings);
         _vm.Manager = _mgr;
-        _av = new AvManager(_vm, _player, store);
+        _av = new AvManager(_vm, _player, settings);
         DataContext = _vm;
         Overlay.DataContext = _vm;
-        _lib = new LibraryViewModel(store, new MediaScanner());
+        _lib = new LibraryViewModel(store, new MediaScanner(), settings);
         LibPanel.DataContext = _lib;
         RecentPanel.DataContext = _lib;
         _vm.Opened += _lib.Record;
-        Loaded += async (_, _) => { await _mgr.LoadAsync(); await _lib.LoadAsync(); await _av.LoadAsync(); };
+        _vm.ConfirmResume = AskResume;
+        RebuildShortcuts();
+        ApplyScale();
+        settings.Changed += OnSettingsChanged;
+        Loaded += async (_, _) =>
+        {
+            await _mgr.LoadAsync();
+            _av.Load();
+            RestoreSession();
+            SyncStartup(interactive: false);
+            await _lib.LoadAsync();
+        };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
-        Closed += (_, _) => { _mgr.Flush(); _av.Flush(); _vm.Shutdown(); Video.MediaPlayer = null; _player.Dispose(); Video.Dispose(); };
+        Closing += (_, _) =>
+        {
+            _vm.SavePosition();                   // while the player is still alive
+            _prefWin?.Close();                    // lets Preferences store its own size first
+            CaptureSession();
+        };
+        Closed += (_, _) =>
+        {
+            _settings.Changed -= OnSettingsChanged;
+            _mgr.Flush(); _av.Flush(); _vm.Shutdown();
+            _settings.Flush();                    // one last, serialised write of everything
+            Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
+        };
     }
 
+    // ---------------------------------------------------------------- window, session, scale
+    private void ApplyWindowState()
+    {
+        var g = _settings.Current.General;
+        var w = _settings.Current.Session.Window;
+        if (g.RememberWindowBounds && w != null && w.IsValid())
+        {
+            double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop;
+            double vw = SystemParameters.VirtualScreenWidth, vh = SystemParameters.VirtualScreenHeight;
+            Width = Math.Clamp(w.Width, MinWidth, Math.Max(MinWidth, vw));
+            Height = Math.Clamp(w.Height, MinHeight, Math.Max(MinHeight, vh));
+            // Only reuse the position if the title bar would still be reachable (a monitor may have been unplugged).
+            bool reachable = w.Left + Width > vl + 120 && w.Left < vl + vw - 120 && w.Top >= vt - 10 && w.Top < vt + vh - 80;
+            if (reachable) { WindowStartupLocation = WindowStartupLocation.Manual; Left = w.Left; Top = w.Top; }
+            else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (w.Maximized) WindowState = WindowState.Maximized;
+        }
+        if (g.StartMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void CaptureSession()
+    {
+        var ses = _settings.Current.Session;
+        ses.PanelVisible = _vm.ShowPlaylist;
+        ses.PanelTab = Math.Max(0, Tabs.SelectedIndex);
+        if (!_settings.Current.General.RememberWindowBounds) { ses.Window = null; return; }
+        bool fullscreen = WindowStyle == WindowStyle.None;
+        Rect b = WindowState == WindowState.Normal && !fullscreen ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        bool max = fullscreen ? _prevState == WindowState.Maximized : WindowState == WindowState.Maximized;
+        var snap = new WindowBounds { Left = b.Left, Top = b.Top, Width = b.Width, Height = b.Height, Maximized = max };
+        if (snap.IsValid()) ses.Window = snap;
+    }
+
+    private void RestoreSession()
+    {
+        var s = _settings.Current;
+        if (s.General.RestoreLastSection)
+        {
+            _vm.ShowPlaylist = s.Session.PanelVisible;
+            Tabs.SelectedIndex = Math.Clamp(s.Session.PanelTab, 0, Tabs.Items.Count - 1);
+        }
+        if (s.General.StartupBehavior == GeneralSettings.StartRestore && s.General.RememberLastMedia && s.Session.LastMediaPath is { } last)
+        {
+            // Never a pop-up at startup: a missing file is just reported in the status bar.
+            if (!_vm.Prepare(last)) _vm.Status = "Last media is no longer available: " + Path.GetFileName(last);
+        }
+    }
+
+    private void ApplyScale()
+    {
+        double f = _settings.Current.Appearance.UiScale / 100.0;
+        // Only the toolbar, control bar and side panel are scaled. The video surface (LibVLC draws into its own window) is left alone.
+        foreach (var el in new FrameworkElement[] { Bar, BottomBar, SidePanel })
+            el.LayoutTransform = Math.Abs(f - 1) < 0.001 ? Transform.Identity : new ScaleTransform(f, f);
+    }
+
+    private void Fade()
+    {
+        foreach (var el in new UIElement[] { Bar, BottomBar, SidePanel })
+            el.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(180)) { FillBehavior = FillBehavior.Stop });
+    }
+
+    private Window DialogOwner => _prefWin ?? (Window)this;
+
+    private void OnSettingsChanged(string section)
+    {
+        bool all = section == SettingsService.All;
+        if (all || section == "Shortcuts") RebuildShortcuts();
+        if (all || section == "Appearance") { ApplyScale(); if (_settings.Current.Appearance.SmoothTransitions) Fade(); }
+        if (all || section == "General") SyncStartup(interactive: true);
+        if (all) _av.ReloadFromSettings();
+    }
+
+    /// <summary>Makes the Windows startup entry match the setting. Turning the option off always removes the entry, so nothing is left running or registered.</summary>
+    private void SyncStartup(bool interactive)
+    {
+        if (_syncingStartup) return;
+        _syncingStartup = true;
+        try
+        {
+            bool want = _settings.Current.General.StartWithWindows;
+            if (!want && !StartupRegistration.IsRegistered()) return;
+            if (StartupRegistration.Apply(want, out var error)) return;
+            if (!interactive) { _vm.Status = "Start with Windows: " + error; return; }
+            _settings.Current.General.StartWithWindows = false;      // never show it as on when Windows has no entry for it
+            _settings.Notify("General");
+            MessageBox.Show(DialogOwner, error, "Start with Windows", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        finally { _syncingStartup = false; }
+    }
+
+    private bool AskResume(string name, long ms) =>
+        MessageBox.Show(this, $"Continue \"{name}\" from {MainViewModel.FormatTime(ms)}?\n\nYes = resume, No = start from the beginning.",
+            "Resume playback", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+
+    // ---------------------------------------------------------------- shortcut hints
+    private void RebuildShortcuts()
+    {
+        _keys.Rebuild(_settings.Current.Shortcuts);
+        SetHints(MainMenu.Items);
+        PlayBtn.ToolTip = Hint("Play / Pause", "PlayPause");
+        SubBtn.ToolTip = Hint("Subtitles on / off", "ToggleSubtitles");
+        FsBtn.ToolTip = Hint("Fullscreen", "Fullscreen");
+    }
+
+    private void SetHints(ItemCollection items)
+    {
+        foreach (var o in items)
+        {
+            if (o is not MenuItem mi) continue;
+            if (mi.Tag is string id && ShortcutActions.Find(id) != null) mi.InputGestureText = ShortcutGesture.Display(_settings.Current.Shortcuts.Get(id));
+            if (mi.HasItems) SetHints(mi.Items);
+        }
+    }
+
+    private string Hint(string text, string id)
+    {
+        var g = ShortcutGesture.Display(_settings.Current.Shortcuts.Get(id));
+        return g.Length == 0 ? text : $"{text} ({g})";
+    }
+
+    // ---------------------------------------------------------------- library and recent
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
     private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }
     private async void AddLibraryFolder(object s, RoutedEventArgs e)
@@ -49,14 +201,26 @@ public partial class MainWindow : Window
     {
         if (!File.Exists(path)) { _vm.Status = "File not found: " + Path.GetFileName(path); return; }
         int i = _vm.Playlist.ToList().FindIndex(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
-        if (i >= 0) _vm.Start(i); else _vm.Add(new[] { path });
+        if (i >= 0) _vm.Start(i, resume: true); else _vm.Add(new[] { path });
     }
     private void LibPlay(object s, MouseButtonEventArgs e) { if (((ListBox)s).SelectedItem is LibraryItem i) PlayPath(i.Path); }
     private void RecentPlay(object s, MouseButtonEventArgs e)
     {
         if (((ListBox)s).SelectedItem is not RecentEntry r) return;
-        if (File.Exists(r.Path)) PlayPath(r.Path);
-        else if (MessageBox.Show(this, "This file was moved or deleted.\nRemove it from recent history?", "File not found", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _lib.RemoveRecent(r);
+        if (File.Exists(r.Path)) { PlayPath(r.Path); return; }
+        switch (_settings.Current.Library.MissingFileBehavior)
+        {
+            case LibrarySettings.MissingStatus:
+                _vm.Status = "File not found: " + r.Name;
+                break;
+            case LibrarySettings.MissingRemove:
+                _lib.RemoveRecent(r);
+                _vm.Status = "Removed missing file from history: " + r.Name;
+                break;
+            default:
+                if (MessageBox.Show(this, "This file was moved or deleted.\nRemove it from recent history?", "File not found", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _lib.RemoveRecent(r);
+                break;
+        }
     }
     private void RemoveRecent(object s, RoutedEventArgs e) { if (((FrameworkElement)s).DataContext is RecentEntry r) _lib.RemoveRecent(r); }
     private void RemoveFolder(object s, RoutedEventArgs e) { if (((FrameworkElement)s).DataContext is string f) _ = _lib.RemoveFolderAsync(f); }
@@ -77,6 +241,8 @@ public partial class MainWindow : Window
         clear.Click += ClearRecent;
         RecentMenu.Items.Add(clear);
     }
+
+    // ---------------------------------------------------------------- playlists
     private string? Prompt(string title, string initial)
     {
         var box = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 12), MinWidth = 260 };
@@ -103,7 +269,7 @@ public partial class MainWindow : Window
         var d = new OpenFolderDialog();
         if (d.ShowDialog(this) != true) return;
         _vm.Status = "Scanning folder...";
-        var found = await new MediaScanner().ScanAsync(new[] { d.FolderName }, null, CancellationToken.None);
+        var found = await new MediaScanner().ScanAsync(new[] { d.FolderName }, null, CancellationToken.None, _lib.CurrentScanOptions);
         _mgr.AddPaths(found.OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(i => i.Path));
     }
     private void ImportM3u(object s, RoutedEventArgs e) { foreach (var f in Pick("Playlists|*.m3u;*.m3u8")) _vm.Status = _mgr.Import(f); }
@@ -114,10 +280,20 @@ public partial class MainWindow : Window
     }
     private void ClearPlaylist(object s, RoutedEventArgs e)
     {
-        if (_vm.Playlist.Count > 0 && MessageBox.Show(this, "Remove all tracks from this playlist?\nYour media files are not deleted.", "Clear playlist", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _mgr.Clear();
+        if (_vm.Playlist.Count == 0) return;
+        if (_settings.Current.Playlist.ConfirmClear
+            && MessageBox.Show(this, "Remove all tracks from this playlist?\nYour media files are not deleted.", "Clear playlist", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _mgr.Clear();
     }
     private void MoveTracks(object s, RoutedEventArgs e) => _mgr.Move(PlaylistList.SelectedItems.Cast<MediaItem>().ToList(), int.Parse((string)((FrameworkElement)s).Tag));
-    private void RemoveTracks(object s, RoutedEventArgs e) => _mgr.Remove(PlaylistList.SelectedItems.Cast<MediaItem>());
+    private void RemoveTracks(object s, RoutedEventArgs e)
+    {
+        var sel = PlaylistList.SelectedItems.Cast<MediaItem>().ToList();
+        if (sel.Count == 0) return;
+        if (sel.Count > 1 && _settings.Current.Playlist.ConfirmRemoveMultiple
+            && MessageBox.Show(this, $"Remove {sel.Count} tracks from this playlist?\nYour media files are not deleted.", "Remove tracks", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _mgr.Remove(sel);
+    }
     private void QueueMove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.MoveQueue(m, int.Parse((string)((FrameworkElement)s).Tag)); }
     private void QueueRemove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.Queue.Remove(m); }
     private void QueueClear(object s, RoutedEventArgs e) => _mgr.Queue.Clear();
@@ -154,6 +330,8 @@ public partial class MainWindow : Window
         if (e.Data.GetData("vexora-track") is MediaItem m) _mgr.MoveTo(m, ItemAt(PlaylistList, e.OriginalSource)?.Content as MediaItem);
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] f) _mgr.AddPaths(f.Where(File.Exists).Concat(f.Where(Directory.Exists).SelectMany(Scan)));
     }
+
+    // ---------------------------------------------------------------- opening media
     private string[] Pick(string filter, bool many = false)
     {
         var d = new OpenFileDialog { Filter = filter, Multiselect = many };
@@ -185,6 +363,8 @@ public partial class MainWindow : Window
         var d = new SaveFileDialog { Filter = "PNG|*.png", FileName = "vexora-snapshot.png" };
         if (d.ShowDialog(this) == true) _vm.Snapshot(d.FileName);
     }
+
+    // ---------------------------------------------------------------- fullscreen and keys
     private void Fullscreen(object s, RoutedEventArgs e) => ToggleFullscreen();
     private WindowState _prevState;
     private void ToggleFullscreen()
@@ -200,28 +380,47 @@ public partial class MainWindow : Window
     private void VideoClick(object s, MouseButtonEventArgs e) { if (e.ClickCount == 2) ToggleFullscreen(); }
     private void PlaySelected(object s, MouseButtonEventArgs e)
     {
-        if (PlaylistList.SelectedItem is MediaItem item) _vm.Start(_vm.Playlist.IndexOf(item));
-    }
-    private void Keys(object s, KeyEventArgs e)
-    {
-        if (e.OriginalSource is System.Windows.Controls.TextBox) return;
-        if (e.Key == Key.Space) _vm.PlayPauseCommand.Execute(null);
-        else if (e.Key == Key.F) ToggleFullscreen();
-        else if (e.Key == Key.Escape && WindowStyle == WindowStyle.None) ToggleFullscreen();
-        else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) _vm.Add(Pick(Media));
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.S) _vm.ToggleSubtitlesCommand.Execute(null);
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.V) _av.CycleSubtitle();
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.B) _av.CycleAudio();
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.J) _av.AdjustAudioDelay(-50);
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.K) _av.AdjustAudioDelay(50);
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.G) _av.AdjustSubtitleDelay(-50);
-        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.H) _av.AdjustSubtitleDelay(50);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.D0 || e.Key == Key.NumPad0)) _av.ResetSync();
-        else return;
-        e.Handled = true;
+        if (PlaylistList.SelectedItem is MediaItem item) _vm.Start(_vm.Playlist.IndexOf(item), resume: true);
     }
 
-    // ---- Phase 2D: audio and subtitle menus, tools and shortcuts ----
+    private void Keys(object s, KeyEventArgs e)
+    {
+        if (e.OriginalSource is TextBoxBase) return;                       // typing in a text box never triggers a shortcut
+        if (e.Key == Key.Escape && WindowStyle == WindowStyle.None) { ToggleFullscreen(); e.Handled = true; return; }
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (_keys.TryGet(key, Keyboard.Modifiers, out var id) && Run(id)) e.Handled = true;
+    }
+
+    private bool Run(string id)
+    {
+        switch (id)
+        {
+            case "PlayPause": _vm.PlayPauseCommand.Execute(null); break;
+            case "Stop": _vm.StopCommand.Execute(null); break;
+            case "Next": _vm.NextCommand.Execute(null); break;
+            case "Previous": _vm.PreviousCommand.Execute(null); break;
+            case "SeekForward": _vm.SeekForwardCommand.Execute(null); break;
+            case "SeekBackward": _vm.SeekBackwardCommand.Execute(null); break;
+            case "VolumeUp": _vm.VolumeStepCommand.Execute("5"); break;
+            case "VolumeDown": _vm.VolumeStepCommand.Execute("-5"); break;
+            case "Mute": _vm.MuteCommand.Execute(null); break;
+            case "NextAudio": _av.CycleAudio(); break;
+            case "AudioDelayDown": _av.AdjustAudioDelay(-50); break;
+            case "AudioDelayUp": _av.AdjustAudioDelay(50); break;
+            case "Fullscreen": ToggleFullscreen(); break;
+            case "ToggleSubtitles": _vm.ToggleSubtitlesCommand.Execute(null); break;
+            case "NextSubtitle": _av.CycleSubtitle(); break;
+            case "SubDelayDown": _av.AdjustSubtitleDelay(-50); break;
+            case "SubDelayUp": _av.AdjustSubtitleDelay(50); break;
+            case "ResetSync": _av.ResetSync(); break;
+            case "OpenFile": _vm.Add(Pick(Media)); break;
+            case "OpenPreferences": OpenPreferences(); break;
+            default: return false;
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------------- Phase 2D: audio and subtitle menus, tools
     private static MenuItem Entry(string header, bool isChecked, RoutedEventHandler? click, bool enabled = true)
     {
         var mi = new MenuItem { Header = header.Replace("_", "__"), IsChecked = isChecked, IsEnabled = enabled };
@@ -288,6 +487,31 @@ public partial class MainWindow : Window
         _subWin.Closed += (_, _) => _subWin = null;
         _subWin.Show();
     }
+
+    // ---------------------------------------------------------------- Phase 2E: Preferences
+    private void ShowPreferences(object s, RoutedEventArgs e) => OpenPreferences();
+    private void OpenPreferences()
+    {
+        if (_prefWin != null)
+        {
+            if (_prefWin.WindowState == WindowState.Minimized) _prefWin.WindowState = WindowState.Normal;
+            _prefWin.Activate();
+            return;
+        }
+        var actions = new PreferencesActions
+        {
+            RecentCount = () => _lib.Recent.Count,
+            LibraryFolderCount = () => _lib.Folders.Count,
+            ClearRecentHistory = () => { _lib.ClearRecent(); _vm.Status = "Recent history cleared"; },
+            RemoveAllLibraryFolders = async () => { await _lib.RemoveAllFoldersAsync(); _vm.Status = "Library folders removed (your files were not touched)"; },
+            ClearResumePositions = _vm.ClearResumePoints,
+            SavePlaylistsNow = () => { _mgr.SaveNow(); _vm.Status = "Playlists saved"; },
+        };
+        _prefWin = new PreferencesWindow(_settings, actions) { Owner = this };
+        _prefWin.Closed += (_, _) => _prefWin = null;
+        _prefWin.Show();
+    }
+
     private void Quit(object s, RoutedEventArgs e) => Close();
-    private void About(object s, RoutedEventArgs e) => MessageBox.Show(this, "VEXORA 0.1\nPowered by LibVLC", "About VEXORA");
+    private void About(object s, RoutedEventArgs e) => MessageBox.Show(this, $"VEXORA {AppInfo.Version}\nPowered by {AppInfo.EngineVersion}", "About VEXORA");
 }

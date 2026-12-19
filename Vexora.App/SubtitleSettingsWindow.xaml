@@ -1,12 +1,12 @@
 <Window x:Class="Vexora.App.SubtitleSettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Subtitle Settings" Width="640" Height="560" MinWidth="560" MinHeight="480" Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+ Title="Subtitle Settings" Width="640" Height="560" MinWidth="560" MinHeight="480" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
  <Grid Margin="20,16,20,16">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <TextBlock Text="Subtitle appearance" FontSize="20" FontWeight="Bold" Margin="0,0,0,10"/>
   <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
    <StackPanel>
-    <Border Height="110" CornerRadius="10" BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,0,0,12">
+    <Border Height="110" CornerRadius="10" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,0,12">
      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#1B2A41" Offset="0"/><GradientStop Color="#3B2A5C" Offset="1"/></LinearGradientBrush></Border.Background>
      <Grid>
       <Border x:Name="PreviewBox" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Padding="8,2" CornerRadius="3">
@@ -15,36 +15,36 @@
       <TextBlock Text="Preview (approximate)" FontSize="10" Foreground="#99FFFFFF" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,6,0,0"/>
      </Grid>
     </Border>
-    <Border Padding="14,12" CornerRadius="10" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1">
+    <Border Padding="14,12" CornerRadius="10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
       <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="38"/><RowDefinition Height="38"/><RowDefinition Height="38"/><RowDefinition Height="38"/><RowDefinition Height="38"/></Grid.RowDefinitions>
       <TextBlock Text="Font size" VerticalAlignment="Center"/>
       <Slider x:Name="SizeSlider" Grid.Column="1" Minimum="0" Maximum="80" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="Changed" ToolTip="0 = automatic"/>
-      <TextBlock x:Name="SizeText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+      <TextBlock x:Name="SizeText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
       <TextBlock Grid.Row="1" Text="Font colour" VerticalAlignment="Center"/>
       <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Center">
        <StackPanel x:Name="Swatches" Orientation="Horizontal"/>
        <TextBox x:Name="HexBox" Width="84" Height="26" Margin="8,0,0,0" VerticalContentAlignment="Center" MaxLength="7" TextChanged="HexChanged" ToolTip="#RRGGBB"/>
       </StackPanel>
       <TextBlock Grid.Row="2" Text="Bold" VerticalAlignment="Center"/>
-      <CheckBox x:Name="BoldBox" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Content="Bold text" Foreground="{StaticResource Text}" Checked="Changed" Unchecked="Changed"/>
+      <CheckBox x:Name="BoldBox" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Content="Bold text" Foreground="{DynamicResource Text}" Checked="Changed" Unchecked="Changed"/>
       <TextBlock Grid.Row="3" Text="Outline" VerticalAlignment="Center"/>
       <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Center">
        <ComboBox x:Name="OutlineBox" Width="110" Height="28" SelectionChanged="Changed"><ComboBoxItem Content="None" Tag="0"/><ComboBoxItem Content="Thin" Tag="2"/><ComboBoxItem Content="Normal" Tag="4"/><ComboBoxItem Content="Thick" Tag="6"/></ComboBox>
-       <CheckBox x:Name="ShadowBox" Content="Shadow" Margin="16,0,0,0" Foreground="{StaticResource Text}" VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
+       <CheckBox x:Name="ShadowBox" Content="Shadow" Margin="16,0,0,0" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
       </StackPanel>
       <TextBlock Grid.Row="4" Text="Background box" VerticalAlignment="Center"/>
       <Slider x:Name="BgSlider" Grid.Row="4" Grid.Column="1" Minimum="0" Maximum="255" SmallChange="5" LargeChange="25" VerticalAlignment="Center" ValueChanged="Changed" ToolTip="0 = no background"/>
-      <TextBlock x:Name="BgText" Grid.Row="4" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+      <TextBlock x:Name="BgText" Grid.Row="4" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
       <TextBlock Grid.Row="5" Text="Raise from bottom" VerticalAlignment="Center"/>
       <Slider x:Name="MarginSlider" Grid.Row="5" Grid.Column="1" Minimum="0" Maximum="200" SmallChange="1" LargeChange="10" VerticalAlignment="Center" ValueChanged="Changed" ToolTip="Distance from the bottom edge in pixels"/>
-      <TextBlock x:Name="MarginText" Grid.Row="5" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+      <TextBlock x:Name="MarginText" Grid.Row="5" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
      </Grid>
     </Border>
    </StackPanel>
   </ScrollViewer>
-  <TextBlock Grid.Row="2" Margin="2,10,0,0" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"
+  <TextBlock Grid.Row="2" Margin="2,10,0,0" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"
    Text="LibVLC reads these options when a video opens, so Apply re-opens the current video at the same position. Subtitles with their own styling (many .ass files) may ignore some settings."/>
   <DockPanel Grid.Row="3" Margin="0,12,0,0">
    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Close" Click="CloseClick"/>

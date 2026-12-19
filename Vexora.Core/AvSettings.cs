@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace Vexora.Core;
 
@@ -30,9 +31,23 @@ public class SubtitleStyle
 
 public class AppSettings
 {
+    /// <summary>Settings file format. 0 = a Phase 2D file (no version stored), 2 = Phase 2E. New fields only ever get defaults, so older files keep loading.</summary>
+    public const int CurrentVersion = 2;
+    private static readonly JsonSerializerOptions CloneOptions = new();
+
+    public int SchemaVersion { get; set; }
     public string? AudioDevice { get; set; }
     public EqSettings Eq { get; set; } = new();
     public SubtitleStyle Subtitle { get; set; } = new();
+
+    // Phase 2E
+    public GeneralSettings General { get; set; } = new();
+    public AppearanceSettings Appearance { get; set; } = new();
+    public PlaybackSettings Playback { get; set; } = new();
+    public LibrarySettings Library { get; set; } = new();
+    public PlaylistSettings Playlist { get; set; } = new();
+    public ShortcutSettings Shortcuts { get; set; } = new();
+    public SessionState Session { get; set; } = new();
 
     /// <summary>Replaces anything missing or out of range with defaults so a damaged file can never break playback.</summary>
     public AppSettings Sanitize()
@@ -50,7 +65,29 @@ public class AppSettings
         s.BackgroundOpacity = Math.Clamp(s.BackgroundOpacity, 0, 255);
         s.Margin = Math.Clamp(s.Margin, 0, 400);
         if (string.IsNullOrWhiteSpace(AudioDevice)) AudioDevice = null;
+
+        General = (General ?? new()).Sanitize();
+        Appearance = (Appearance ?? new()).Sanitize();
+        Playback = (Playback ?? new()).Sanitize();
+        Library = (Library ?? new()).Sanitize();
+        Playlist = (Playlist ?? new()).Sanitize();
+        Shortcuts = (Shortcuts ?? new()).Sanitize();
+        Session = (Session ?? new()).Sanitize();
+
+        // Migration: a Phase 2D file has no version and none of the new sections; they simply keep their defaults.
+        if (SchemaVersion < CurrentVersion) SchemaVersion = CurrentVersion;
         return this;
+    }
+
+    /// <summary>Deep copy, so a snapshot can be written on another thread while the UI keeps changing the live object.</summary>
+    public AppSettings Clone() =>
+        JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this, CloneOptions), CloneOptions) ?? new AppSettings();
+
+    /// <summary>Copies every preference from <paramref name="o"/> into this instance in place (so components holding this object stay valid). Session data is left alone.</summary>
+    public void ApplyPreferences(AppSettings o)
+    {
+        General = o.General; Appearance = o.Appearance; Playback = o.Playback; Library = o.Library; Playlist = o.Playlist; Shortcuts = o.Shortcuts;
+        Eq = o.Eq; Subtitle = o.Subtitle; AudioDevice = o.AudioDevice;
     }
 
     private static float Clean(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0 : Math.Clamp(v, -20f, 20f);

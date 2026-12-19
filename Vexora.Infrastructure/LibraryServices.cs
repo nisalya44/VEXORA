@@ -6,6 +6,7 @@ namespace Vexora.Infrastructure;
 public sealed class JsonLibraryStore : ILibraryStore
 {
     private readonly string _dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VEXORA");
+    public string DataDirectory => _dir;
     private readonly SemaphoreSlim _lock = new(1);
     private static readonly JsonSerializerOptions Opt = new() { WriteIndented = true };
 
@@ -35,11 +36,17 @@ public sealed class JsonLibraryStore : ILibraryStore
             var p = Path.Combine(_dir, file);
             var tmp = p + ".tmp";
             await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(data, Opt));
-            if (File.Exists(p)) File.Copy(p, p + ".bak", true); // keep the previous good version
+            if (File.Exists(p) && IsValidJson(p)) File.Copy(p, p + ".bak", true); // keep the previous good version, but never replace it with a damaged file
             File.Move(tmp, p, true);
         }
         catch { /* best effort: never crash the player over history */ }
         finally { _lock.Release(); }
+    }
+
+    private static bool IsValidJson(string path)
+    {
+        try { using var s = File.OpenRead(path); using var d = JsonDocument.Parse(s); return true; }
+        catch { return false; }
     }
 
     public Task<List<string>> LoadFoldersAsync() => ReadAsync<List<string>>("library.json");
@@ -48,7 +55,46 @@ public sealed class JsonLibraryStore : ILibraryStore
     public Task SaveRecentAsync(IEnumerable<RecentEntry> recent) => WriteAsync("recent.json", recent.ToList());
     public Task<PlaylistState> LoadPlaylistsAsync() => ReadAsync<PlaylistState>("playlists.json");
     public Task SavePlaylistsAsync(PlaylistState state) => WriteAsync("playlists.json", state);
-    public async Task<AppSettings> LoadSettingsAsync() => (await ReadAsync<AppSettings>("settings.json")).Sanitize();
+    /// <summary>
+    /// Loads settings.json section by section: a value of the wrong type only resets the section it is in, not the whole file.
+    /// If the main file is unreadable the last good backup is tried, then plain defaults. Phase 2D files (no version, no new sections) load as-is.
+    /// </summary>
+    public async Task<AppSettings> LoadSettingsAsync()
+    {
+        var p = Path.Combine(_dir, "settings.json");
+        foreach (var candidate in new[] { p, p + ".bak" })
+        {
+            try
+            {
+                if (!File.Exists(candidate)) continue;
+                var json = await File.ReadAllTextAsync(candidate);
+                return ParseSettings(json).Sanitize();
+            }
+            catch { /* unreadable or not a JSON object: try the next copy */ }
+        }
+        return new AppSettings().Sanitize();
+    }
+
+    /// <summary>Parses a settings document property by property. Throws only if the text is not a JSON object at all.</summary>
+    public static AppSettings ParseSettings(string json)
+    {
+        var result = new AppSettings();
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("settings root is not an object");
+        foreach (var prop in typeof(AppSettings).GetProperties())
+        {
+            if (!prop.CanWrite || !prop.CanRead) continue;
+            if (!doc.RootElement.TryGetProperty(prop.Name, out var el)) continue;   // missing: keep the default
+            try
+            {
+                var value = el.Deserialize(prop.PropertyType, Opt);
+                if (value != null || el.ValueKind == JsonValueKind.Null && Nullable.GetUnderlyingType(prop.PropertyType) != null || prop.PropertyType == typeof(string))
+                    prop.SetValue(result, value);
+            }
+            catch { /* this section is damaged: it keeps its defaults */ }
+        }
+        return result;
+    }
     public Task SaveSettingsAsync(AppSettings settings) => WriteAsync("settings.json", settings);
 }
 
@@ -59,12 +105,20 @@ public sealed class MediaScanner : IMediaScanner
     private static readonly HashSet<string> Audio = new(StringComparer.OrdinalIgnoreCase)
         { ".mp3", ".flac", ".wav", ".m4a", ".ogg", ".aac", ".wma", ".opus" };
 
-    public Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct) =>
+    // Less common formats that LibVLC plays; only scanned when "include additional formats" is switched on.
+    private static readonly HashSet<string> ExtraVideo = new(StringComparer.OrdinalIgnoreCase)
+        { ".ts", ".m2ts", ".mts", ".3gp", ".ogv", ".vob", ".divx", ".asf" };
+    private static readonly HashSet<string> ExtraAudio = new(StringComparer.OrdinalIgnoreCase)
+        { ".mka", ".aiff", ".aif", ".ape", ".wv", ".mpc", ".ac3", ".dts" };
+
+    public Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct, ScanOptions? options = null) =>
         Task.Run(() =>
         {
+            var o = options ?? new ScanOptions();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var list = new List<LibraryItem>();
-            var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
+            var skip = o.IncludeHidden ? FileAttributes.System : FileAttributes.System | FileAttributes.Hidden;
+            var opt = new EnumerationOptions { RecurseSubdirectories = o.IncludeSubfolders, IgnoreInaccessible = true, AttributesToSkip = skip };
             foreach (var dir in folders)
             {
                 if (!Directory.Exists(dir)) continue;
@@ -73,8 +127,8 @@ public sealed class MediaScanner : IMediaScanner
                     foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", opt))
                     {
                         ct.ThrowIfCancellationRequested();
-                        bool v = Video.Contains(f.Extension);
-                        if (!v && !Audio.Contains(f.Extension)) continue;
+                        bool v = Video.Contains(f.Extension) || (o.ExtendedFormats && ExtraVideo.Contains(f.Extension));
+                        if (!v && !Audio.Contains(f.Extension) && !(o.ExtendedFormats && ExtraAudio.Contains(f.Extension))) continue;
                         if (!seen.Add(f.FullName)) continue;
                         list.Add(new LibraryItem(f.FullName, f.Name, v, f.Length));
                         if (list.Count % 200 == 0) progress?.Report(list.Count);
