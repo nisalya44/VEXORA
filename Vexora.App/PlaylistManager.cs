@@ -31,6 +31,7 @@ public partial class PlaylistManager : ObservableObject
 {
     private readonly MainViewModel _vm;
     private readonly ILibraryStore _store;
+    private readonly SettingsService _settings;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _loading, _cycle;
     private List<string> _bag = new();
@@ -44,16 +45,23 @@ public partial class PlaylistManager : ObservableObject
     [ObservableProperty] private int sort;     // 0 original, 1 A-Z, 2 Z-A, 3 type
     public string CountText => $"{_vm.Playlist.Count} tracks";
 
-    public PlaylistManager(MainViewModel vm, ILibraryStore store)
+    public PlaylistManager(MainViewModel vm, ILibraryStore store, SettingsService settings)
     {
-        _vm = vm; _store = store; vm.NextPicker = Pick;
+        _vm = vm; _store = store; _settings = settings; vm.NextPicker = Pick;
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _ = _store.SavePlaylistsAsync(Snapshot()); };
         vm.Playlist.CollectionChanged += (_, _) => { if (!_loading) SyncCurrent(); };
     }
 
     private PlaylistState Snapshot() => new() { SelectedId = Current?.Data.Id, Shuffle = Shuffle, Repeat = Repeat, Playlists = Playlists.Select(p => p.Data).ToList() };
-    private void Save() { _saveTimer.Stop(); _saveTimer.Start(); }
-    public void Flush() { _saveTimer.Stop(); var s = Snapshot(); Task.Run(() => _store.SavePlaylistsAsync(s)).Wait(); }
+    private bool AutoSave => _settings.Current.Playlist.AutoSave;
+
+    // With "automatically save playlist changes" off, edits live only until VEXORA closes; playlists.json is left exactly as it was.
+    private void Save() { if (!AutoSave) return; _saveTimer.Stop(); _saveTimer.Start(); }
+
+    /// <summary>Saves every playlist right now, whatever the auto-save setting is.</summary>
+    public void SaveNow() { _saveTimer.Stop(); var s = Snapshot(); Task.Run(() => _store.SavePlaylistsAsync(s)).Wait(); }
+
+    public void Flush() { _saveTimer.Stop(); if (AutoSave) SaveNow(); }
     private void ClearBag() { _bag.Clear(); _cycle = false; }
 
     private void SyncCurrent()
@@ -78,8 +86,10 @@ public partial class PlaylistManager : ObservableObject
         _loading = true;
         foreach (var d in st.Playlists) Playlists.Add(new PlaylistEntry(d));
         if (Playlists.Count == 0) Playlists.Add(new PlaylistEntry(new PlaylistData { Name = "Default" }));
-        Shuffle = st.Shuffle; Repeat = Math.Clamp(st.Repeat, 0, 2);
-        Current = Playlists.FirstOrDefault(p => p.Data.Id == st.SelectedId) ?? Playlists[0];
+        var pl = _settings.Current.Playlist;
+        Shuffle = pl.ShuffleStartup switch { 1 => false, 2 => true, _ => st.Shuffle };
+        Repeat = pl.RepeatStartup switch { 1 => 0, 2 => 1, 3 => 2, _ => Math.Clamp(st.Repeat, 0, 2) };
+        Current = (pl.RestoreLastPlaylist ? Playlists.FirstOrDefault(p => p.Data.Id == st.SelectedId) : null) ?? Playlists[0];
         _loading = false;
         Fill(Current);
     }
@@ -177,6 +187,8 @@ public partial class PlaylistManager : ObservableObject
     /// <summary>Chooses the next track: queue first, then repeat-one, shuffle bag, or sequential order.</summary>
     public string? Pick(bool auto)
     {
+        // "Autoplay next track" off: a finished track just ends. Repeat One still repeats, because the user asked for exactly that.
+        if (auto && !_settings.Current.Playback.AutoplayNext && Repeat != 2) { _vm.Status = "Finished (autoplay is off in Preferences)"; return null; }
         if (Queue.Count > 0) { var q = Queue[0]; Queue.RemoveAt(0); return q.Path; }
         var list = _vm.Playlist;
         if (list.Count == 0) return null;

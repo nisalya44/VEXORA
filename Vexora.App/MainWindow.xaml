@@ -1,24 +1,26 @@
 <Window x:Class="Vexora.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:sys="clr-namespace:System;assembly=System.Runtime" xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
- Title="VEXORA" Width="1120" Height="680" MinWidth="760" MinHeight="460" Background="{StaticResource Bg}" KeyDown="Keys">
+ Title="VEXORA" Width="1120" Height="680" MinWidth="760" MinHeight="460" Background="{DynamicResource Bg}" KeyDown="Keys">
  <DockPanel>
-  <Border x:Name="Bar" DockPanel.Dock="Top" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-   <Grid Margin="14,6">
+  <Border x:Name="Bar" DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+   <Grid Margin="{DynamicResource BarPad}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock Text="VEXORA" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,18,0"/>
-      <Menu Grid.Column="1" Background="Transparent" Foreground="{StaticResource Text}" VerticalAlignment="Center">
+    <TextBlock Text="VEXORA" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,18,0"/>
+      <Menu x:Name="MainMenu" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Text}" VerticalAlignment="Center">
    <MenuItem Header="_Media">
-    <MenuItem Header="Open File..." InputGestureText="Ctrl+O" Click="OpenFile"/>
+    <MenuItem Header="Open File..." Tag="OpenFile" Click="OpenFile"/>
     <MenuItem Header="Open Multiple Files..." Click="OpenFiles"/>
     <MenuItem Header="Open Folder..." Click="OpenFolder"/>
     <MenuItem x:Name="RecentMenu" Header="Open Recent Media" SubmenuOpened="RecentOpened"><MenuItem Header="(empty)" IsEnabled="False"/></MenuItem>
     <Separator/><MenuItem Header="Quit" Click="Quit"/>
    </MenuItem>
    <MenuItem Header="P_layback">
-    <MenuItem Header="Play / Pause" Command="{Binding PlayPauseCommand}"/>
-    <MenuItem Header="Stop" Command="{Binding StopCommand}"/>
-    <MenuItem Header="Previous" Command="{Binding PreviousCommand}"/>
-    <MenuItem Header="Next" Command="{Binding NextCommand}"/>
+    <MenuItem Header="Play / Pause" Tag="PlayPause" Command="{Binding PlayPauseCommand}"/>
+    <MenuItem Header="Stop" Tag="Stop" Command="{Binding StopCommand}"/>
+    <MenuItem Header="Previous" Tag="Previous" Command="{Binding PreviousCommand}"/>
+    <MenuItem Header="Next" Tag="Next" Command="{Binding NextCommand}"/>
+    <MenuItem Header="Seek Forward" Tag="SeekForward" Command="{Binding SeekForwardCommand}"/>
+    <MenuItem Header="Seek Backward" Tag="SeekBackward" Command="{Binding SeekBackwardCommand}"/>
     <MenuItem Header="Speed 0.5x" Command="{Binding SetSpeedCommand}" CommandParameter="0.5"/>
     <MenuItem Header="Speed 1x" Command="{Binding SetSpeedCommand}" CommandParameter="1"/>
     <MenuItem Header="Speed 2x" Command="{Binding SetSpeedCommand}" CommandParameter="2"/>
@@ -26,45 +28,45 @@
    </MenuItem>
    <MenuItem Header="_Audio">
     <MenuItem x:Name="AudioTrackMenu" Header="Audio Tracks" SubmenuOpened="AudioTracksOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
-    <MenuItem Header="Next Audio Track" InputGestureText="B" Click="NextAudio"/>
+    <MenuItem Header="Next Audio Track" Tag="NextAudio" Click="NextAudio"/>
     <MenuItem x:Name="AudioDeviceMenu" Header="Output Device" SubmenuOpened="DevicesOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
     <MenuItem Header="Equalizer..." Click="ShowEqualizer"/>
     <Separator/>
-    <MenuItem Header="Audio Delay +50 ms" InputGestureText="K" Click="AudioDelayUp"/>
-    <MenuItem Header="Audio Delay -50 ms" InputGestureText="J" Click="AudioDelayDown"/>
+    <MenuItem Header="Audio Delay +50 ms" Tag="AudioDelayUp" Click="AudioDelayUp"/>
+    <MenuItem Header="Audio Delay -50 ms" Tag="AudioDelayDown" Click="AudioDelayDown"/>
     <MenuItem Header="Synchronization..." Click="ShowSync"/>
-    <MenuItem Header="Reset Synchronization" InputGestureText="Ctrl+0" Click="ResetSync"/>
+    <MenuItem Header="Reset Synchronization" Tag="ResetSync" Click="ResetSync"/>
     <Separator/>
-    <MenuItem Header="Mute" Command="{Binding MuteCommand}"/>
-    <MenuItem Header="Volume Up" Command="{Binding VolumeStepCommand}" CommandParameter="5"/>
-    <MenuItem Header="Volume Down" Command="{Binding VolumeStepCommand}" CommandParameter="-5"/>
+    <MenuItem Header="Mute" Tag="Mute" Command="{Binding MuteCommand}"/>
+    <MenuItem Header="Volume Up" Tag="VolumeUp" Command="{Binding VolumeStepCommand}" CommandParameter="5"/>
+    <MenuItem Header="Volume Down" Tag="VolumeDown" Command="{Binding VolumeStepCommand}" CommandParameter="-5"/>
    </MenuItem>
    <MenuItem Header="_Video">
-    <MenuItem Header="Fullscreen" Click="Fullscreen"/>
+    <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
     <MenuItem Header="Snapshot..." Click="Snapshot"/>
    </MenuItem>
    <MenuItem Header="Subti_tle">
     <MenuItem x:Name="SubTrackMenu" Header="Subtitle Tracks" SubmenuOpened="SubTracksOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
-    <MenuItem Header="Next Subtitle Track" InputGestureText="V" Click="NextSubtitle"/>
+    <MenuItem Header="Next Subtitle Track" Tag="NextSubtitle" Click="NextSubtitle"/>
     <MenuItem Header="Add Subtitle File..." Click="Subtitle"/>
-    <MenuItem Header="Enable / Disable Subtitles" InputGestureText="S" Command="{Binding ToggleSubtitlesCommand}"/>
+    <MenuItem Header="Enable / Disable Subtitles" Tag="ToggleSubtitles" Command="{Binding ToggleSubtitlesCommand}"/>
     <Separator/>
-    <MenuItem Header="Subtitle Delay +50 ms" InputGestureText="H" Click="SubDelayUp"/>
-    <MenuItem Header="Subtitle Delay -50 ms" InputGestureText="G" Click="SubDelayDown"/>
+    <MenuItem Header="Subtitle Delay +50 ms" Tag="SubDelayUp" Click="SubDelayUp"/>
+    <MenuItem Header="Subtitle Delay -50 ms" Tag="SubDelayDown" Click="SubDelayDown"/>
     <MenuItem Header="Synchronization..." Click="ShowSync"/>
-    <MenuItem Header="Reset Synchronization" InputGestureText="Ctrl+0" Click="ResetSync"/>
+    <MenuItem Header="Reset Synchronization" Tag="ResetSync" Click="ResetSync"/>
     <Separator/>
     <MenuItem Header="Subtitle Appearance..." Click="ShowSubSettings"/>
    </MenuItem>
    <MenuItem Header="Tool_s">
     <MenuItem Header="Media Information" IsEnabled="False"/>
-    <MenuItem Header="Preferences" IsEnabled="False"/>
+    <MenuItem Header="Preferences..." Tag="OpenPreferences" Click="ShowPreferences"/>
    </MenuItem>
    <MenuItem Header="V_iew">
     <MenuItem Header="Playlist" Command="{Binding TogglePlaylistCommand}"/>
     <MenuItem Header="Library" Click="ShowLibrary"/>
     <MenuItem Header="Recent History" Click="ShowRecent"/>
-    <MenuItem Header="Fullscreen" InputGestureText="F" Click="Fullscreen"/>
+    <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
    </MenuItem>
    <MenuItem Header="_Help"><MenuItem Header="About VEXORA" Click="About"/></MenuItem>
   </Menu>
@@ -75,33 +77,33 @@
     </StackPanel>
    </Grid>
   </Border>
-  <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,10,16,10">
+  <Border x:Name="BottomBar" DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="{DynamicResource ControlPad}">
    <StackPanel>
     <Slider Maximum="1" Value="{Binding Position}"/>
     <Grid Margin="0,6,0,0">
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <StackPanel Orientation="Horizontal">
       <Button Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="Previous"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPrev}"/></Button>
-      <Button Style="{StaticResource PlayButton}" Command="{Binding PlayPauseCommand}" ToolTip="Play / Pause (Space)"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPlayPause}"/></Button>
+      <Button x:Name="PlayBtn" Style="{StaticResource PlayButton}" Command="{Binding PlayPauseCommand}" ToolTip="Play / Pause"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPlayPause}"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding StopCommand}" ToolTip="Stop"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoStop}"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="Next"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoNext}"/></Button>
      </StackPanel>
-     <TextBlock Grid.Column="1" Text="{Binding Clock, Mode=OneWay}" Foreground="{StaticResource Text}" VerticalAlignment="Center" Margin="16,0,0,0" FontFamily="Consolas"/>
-     <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Grid.Column="1" Text="{Binding Clock, Mode=OneWay}" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Margin="16,0,0,0" FontFamily="Consolas"/>
+     <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis"/>
      <StackPanel Grid.Column="3" Orientation="Horizontal">
       <ComboBox Width="68" Height="30" VerticalAlignment="Center" Margin="0,0,6,0" SelectedItem="{Binding Speed}" ItemStringFormat="{}{0}x" ToolTip="Playback speed">
        <sys:Double>0.5</sys:Double><sys:Double>0.75</sys:Double><sys:Double>1</sys:Double><sys:Double>1.25</sys:Double><sys:Double>1.5</sys:Double><sys:Double>2</sys:Double>
       </ComboBox>
-      <Button Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off (S)"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
+      <Button x:Name="SubBtn" Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding MuteCommand}" ToolTip="Mute"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoVolume}"/></Button>
       <Slider Width="96" Maximum="100" Value="{Binding Volume}" VerticalAlignment="Center" Margin="2,0,10,0"/>
       <Button Style="{StaticResource IconButton}" Command="{Binding TogglePlaylistCommand}" ToolTip="Playlist"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}"/></Button>
-      <Button Style="{StaticResource IconButton}" Click="Fullscreen" ToolTip="Fullscreen (F)"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>
+      <Button x:Name="FsBtn" Style="{StaticResource IconButton}" Click="Fullscreen" ToolTip="Fullscreen"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>
      </StackPanel>
     </Grid>
    </StackPanel>
   </Border>
-  <Border DockPanel.Dock="Right" Width="380" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="{Binding ShowPlaylist, Converter={StaticResource Vis}}">
+  <Border x:Name="SidePanel" DockPanel.Dock="Right" Width="380" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Visibility="{Binding ShowPlaylist, Converter={StaticResource Vis}}">
    <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0">
     <TabItem Header="Playlist"><Grid Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -118,21 +120,21 @@
       <ComboBox Grid.Column="1" Width="120" Margin="6,0,0,0" SelectedIndex="{Binding Manager.Sort}"><ComboBoxItem Content="Original order"/><ComboBoxItem Content="A - Z"/><ComboBoxItem Content="Z - A"/><ComboBoxItem Content="File type"/></ComboBox>
      </Grid>
      <DockPanel Grid.Row="3" Margin="0,6,0,4">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Shuffle" Command="{Binding Manager.ToggleShuffleCommand}"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B1;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Shuffle}" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Repeat: off / all / one" Command="{Binding Manager.CycleRepeatCommand}"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8EE;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Repeat}" Value="1"><Setter Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger><DataTrigger Binding="{Binding Manager.Repeat}" Value="2"><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="Text" Value="&#xE8ED;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move up" Click="MoveTracks" Tag="-1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70E;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move down" Click="MoveTracks" Tag="1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70D;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Remove from playlist (file is kept)" Click="RemoveTracks"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button></StackPanel>
-      <TextBlock Text="{Binding Manager.CountText}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="2,0,0,0"/>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Shuffle" Command="{Binding Manager.ToggleShuffleCommand}"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B1;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Shuffle}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Repeat: off / all / one" Command="{Binding Manager.CycleRepeatCommand}"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8EE;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Repeat}" Value="1"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger><DataTrigger Binding="{Binding Manager.Repeat}" Value="2"><Setter Property="Foreground" Value="{DynamicResource Accent}"/><Setter Property="Text" Value="&#xE8ED;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move up" Click="MoveTracks" Tag="-1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70E;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move down" Click="MoveTracks" Tag="1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70D;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Remove from playlist (file is kept)" Click="RemoveTracks"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button></StackPanel>
+      <TextBlock Text="{Binding Manager.CountText}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="2,0,0,0"/>
      </DockPanel>
      <Grid Grid.Row="4">
       <ListBox x:Name="PlaylistList" ItemsSource="{Binding Playlist}" SelectionMode="Extended" AllowDrop="True" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="PlaySelected" Drop="PlaylistDrop" PreviewMouseLeftButtonDown="DragStart" PreviewMouseMove="DragMove" PreviewMouseRightButtonDown="SelectOnRightClick">
        <ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="pl|play" Click="Ctx"/><MenuItem Header="Play Next" Tag="pl|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="pl|queue" Click="Ctx"/><Separator/><MenuItem Header="Move Up" Tag="-1" Click="MoveTracks"/><MenuItem Header="Move Down" Tag="1" Click="MoveTracks"/><MenuItem Header="Remove from Playlist" Tag="x" Click="RemoveTracks"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate>
         <Grid ToolTip="{Binding Path}"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-         <TextBlock Text="&#x25B6;" Foreground="{StaticResource Accent}" FontSize="10" Margin="0,0,8,0" VerticalAlignment="Center"><TextBlock.Visibility><MultiBinding Converter="{StaticResource Same}"><Binding/><Binding Path="DataContext.Selected" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></TextBlock.Visibility></TextBlock>
-         <TextBlock Grid.Column="1" Text="{Binding Path, Converter={StaticResource FileName}}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}"/>
-         <TextBlock Grid.Column="2" Text="{Binding Path, Converter={StaticResource FileName}, ConverterParameter=ext}" FontSize="10" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+         <TextBlock Text="&#x25B6;" Foreground="{DynamicResource Accent}" FontSize="10" Margin="0,0,8,0" VerticalAlignment="Center"><TextBlock.Visibility><MultiBinding Converter="{StaticResource Same}"><Binding/><Binding Path="DataContext.Selected" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></TextBlock.Visibility></TextBlock>
+         <TextBlock Grid.Column="1" Text="{Binding Path, Converter={StaticResource FileName}}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+         <TextBlock Grid.Column="2" Text="{Binding Path, Converter={StaticResource FileName}, ConverterParameter=ext}" FontSize="10" Foreground="{DynamicResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
         </Grid>
        </DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock Text="This playlist is empty&#10;Add files, add a folder, or drop media here" TextAlignment="Center" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+      <TextBlock Text="This playlist is empty&#10;Add files, add a folder, or drop media here" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
     <TabItem Header="Library"><Grid x:Name="LibPanel" Margin="12,10,12,0">
@@ -142,48 +144,48 @@
       <Button Style="{StaticResource PillButton}" Content="Refresh" Command="{Binding RescanCommand}"/>
       <Button Style="{StaticResource PillButton}" Content="Cancel" Command="{Binding CancelScanCommand}" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
      </StackPanel>
-     <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="3" Margin="0,8,0,0" Foreground="{StaticResource Accent}" Background="{StaticResource Line}" BorderThickness="0" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
+     <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="3" Margin="0,8,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
      <Grid Grid.Row="2" Margin="0,8,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Height="28" VerticalContentAlignment="Center" ToolTip="Search by file name"/>
       <ComboBox Grid.Column="1" Width="92" Margin="6,0,0,0" SelectedIndex="{Binding Filter}"><ComboBoxItem Content="All media"/><ComboBoxItem Content="Video"/><ComboBoxItem Content="Audio"/></ComboBox>
       <ComboBox Grid.Column="2" Width="70" Margin="6,0,0,0" SelectedIndex="{Binding Sort}"><ComboBoxItem Content="A - Z"/><ComboBoxItem Content="Z - A"/></ComboBox>
      </Grid>
-     <TextBlock Grid.Row="3" Text="{Binding Info}" Foreground="{StaticResource Muted}" FontSize="12" Margin="2,8,0,4"/>
+     <TextBlock Grid.Row="3" Text="{Binding Info}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="2,8,0,4"/>
      <ScrollViewer Grid.Row="4" MaxHeight="72" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding Folders}"><ItemsControl.ItemTemplate><DataTemplate>
-      <DockPanel Margin="0,1"><Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" Click="RemoveFolder" ToolTip="Remove folder from library (files are not deleted)"><TextBlock Text="x" Foreground="{StaticResource Muted}"/></Button>
-       <TextBlock Text="{Binding}" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
+      <DockPanel Margin="0,1"><Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" Click="RemoveFolder" ToolTip="Remove folder from library (files are not deleted)"><TextBlock Text="x" Foreground="{DynamicResource Muted}"/></Button>
+       <TextBlock Text="{Binding}" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
      </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
      <Grid Grid.Row="5" Margin="0,6,0,0">
       <ListBox ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="LibPlay" x:Name="LibList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="lib|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="lib|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="lib|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="lib|queue" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate><StackPanel ToolTip="{Binding Path}">
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}"/>
-        <TextBlock FontSize="11" Foreground="{StaticResource Muted}"><Run Text="{Binding Kind, Mode=OneTime}"/><Run Text=" - "/><Run Text="{Binding Size, Converter={StaticResource Size}, Mode=OneTime}"/></TextBlock>
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+        <TextBlock FontSize="11" Foreground="{DynamicResource Muted}"><Run Text="{Binding Kind, Mode=OneTime}"/><Run Text=" - "/><Run Text="{Binding Size, Converter={StaticResource Size}, Mode=OneTime}"/></TextBlock>
        </StackPanel></DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock Text="No media to show" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+      <TextBlock Text="No media to show" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
     <TabItem Header="Recent"><Grid x:Name="RecentPanel" Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <DockPanel Margin="4,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear History" Click="ClearRecent"/><TextBlock Text="Recently opened" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/></DockPanel>
+     <DockPanel Margin="4,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear History" Click="ClearRecent"/><TextBlock Text="Recently opened" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/></DockPanel>
      <Grid Grid.Row="1">
       <ListBox ItemsSource="{Binding Recent}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="RecentPlay" x:Name="RecentList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="recent|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="recent|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="recent|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="recent|queue" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate><DockPanel ToolTip="{Binding Path}">
-        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24" Click="RemoveRecent" ToolTip="Remove from history"><TextBlock Text="x" Foreground="{StaticResource Muted}"/></Button>
-        <StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}"/>
-         <TextBlock Text="{Binding LastOpened, StringFormat='{}{0:dd MMM yyyy, HH:mm}'}" FontSize="11" Foreground="{StaticResource Muted}"/></StackPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24" Click="RemoveRecent" ToolTip="Remove from history"><TextBlock Text="x" Foreground="{DynamicResource Muted}"/></Button>
+        <StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+         <TextBlock Text="{Binding LastOpened, StringFormat='{}{0:dd MMM yyyy, HH:mm}'}" FontSize="11" Foreground="{DynamicResource Muted}"/></StackPanel>
        </DockPanel></DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock Text="Nothing opened yet" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Recent.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+      <TextBlock Text="Nothing opened yet" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Recent.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
     <TabItem Header="Queue"><Grid Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <DockPanel Margin="4,0,0,8"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move up" Click="QueueMove" Tag="-1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70E;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move down" Click="QueueMove" Tag="1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70D;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Remove from queue" Click="QueueRemove"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button><Button Style="{StaticResource PillButton}" Content="Clear" Click="QueueClear"/></StackPanel><TextBlock Text="Up next" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/></DockPanel>
+     <DockPanel Margin="4,0,0,8"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move up" Click="QueueMove" Tag="-1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70E;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move down" Click="QueueMove" Tag="1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70D;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Remove from queue" Click="QueueRemove"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button><Button Style="{StaticResource PillButton}" Content="Clear" Click="QueueClear"/></StackPanel><TextBlock Text="Up next" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/></DockPanel>
      <Grid Grid.Row="1">
-      <ListBox x:Name="QueueList" ItemsSource="{Binding Manager.Queue}" DisplayMemberPath="Name" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-      <TextBlock Text="Queue is empty&#10;Right-click a track and choose Add to Queue" TextAlignment="Center" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Queue.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+      <ListBox x:Name="QueueList" ItemsSource="{Binding Manager.Queue}" DisplayMemberPath="Name" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+      <TextBlock Text="Queue is empty&#10;Right-click a track and choose Add to Queue" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Queue.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
    </TabControl>
@@ -192,8 +194,8 @@
    <Grid x:Name="Overlay" Background="#01000000" AllowDrop="True" Drop="Dropped" MouseLeftButtonDown="VideoClick">
     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
      <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
-     <TextBlock Text="VEXORA" FontSize="44" FontWeight="Bold" Foreground="{StaticResource Accent}" HorizontalAlignment="Center"/>
-     <TextBlock Text="Drop a video here or press Ctrl+O" FontSize="14" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+     <TextBlock Text="VEXORA" FontSize="44" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
+     <TextBlock Text="Drop a video here or press Ctrl+O" FontSize="14" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
     </StackPanel>
    </Grid>
   </vlc:VideoView>

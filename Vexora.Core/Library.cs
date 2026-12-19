@@ -15,6 +15,8 @@ public class RecentEntry
 
 public interface ILibraryStore
 {
+    /// <summary>Folder that holds settings.json, library.json, recent.json and playlists.json.</summary>
+    string DataDirectory { get; }
     Task<List<string>> LoadFoldersAsync();
     Task SaveFoldersAsync(IEnumerable<string> folders);
     Task<List<RecentEntry>> LoadRecentAsync();
@@ -25,7 +27,10 @@ public interface ILibraryStore
     Task SaveSettingsAsync(AppSettings settings);
 }
 
+/// <summary>How a library scan behaves. The defaults match the behaviour before Phase 2E, except hidden files are now skipped unless asked for.</summary>
+public sealed record ScanOptions(bool IncludeSubfolders = true, bool IncludeHidden = false, bool ExtendedFormats = false);
+
 public interface IMediaScanner
 {
-    Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct);
+    Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct, ScanOptions? options = null);
 }
