@@ -156,6 +156,7 @@ public static class ShortcutActions
         new("AudioDelayDown", "Audio delay -50 ms", "Audio", "J"),
         new("AudioDelayUp", "Audio delay +50 ms", "Audio", "K"),
         new("Fullscreen", "Full screen", "Video", "F"),
+        new("VideoEffects", "Open Video Effects", "Video", "Ctrl+E"),
         new("ToggleSubtitles", "Subtitles on / off", "Subtitles", "S"),
         new("NextSubtitle", "Next subtitle track", "Subtitles", "V"),
         new("SubDelayDown", "Subtitle delay -50 ms", "Subtitles", "G"),
@@ -345,6 +346,7 @@ public static class PreferencesBackup
         public EqSettings? Eq { get; set; }
         public SubtitleStyle? Subtitle { get; set; }
         public string? AudioDevice { get; set; }
+        public VideoSettings? Video { get; set; }          // Phase 3A; absent in older backups
     }
 
     public sealed class Envelope
@@ -365,7 +367,7 @@ public static class PreferencesBackup
         Preferences = new Payload
         {
             General = s.General, Appearance = s.Appearance, Playback = s.Playback, Library = s.Library, Playlist = s.Playlist,
-            Shortcuts = s.Shortcuts, Eq = s.Eq, Subtitle = s.Subtitle, AudioDevice = s.AudioDevice
+            Shortcuts = s.Shortcuts, Eq = s.Eq, Subtitle = s.Subtitle, AudioDevice = s.AudioDevice, Video = s.Video
         }
     }, Opt);
 
@@ -386,7 +388,7 @@ public static class PreferencesBackup
         if (env.SchemaVersion > AppSettings.CurrentVersion) { error = "This backup was created by a newer version of VEXORA. Update VEXORA to import it."; return false; }
         var p = env.Preferences;
         if (p == null || (p.General == null && p.Appearance == null && p.Playback == null && p.Library == null && p.Playlist == null
-                          && p.Shortcuts == null && p.Eq == null && p.Subtitle == null))
+                          && p.Shortcuts == null && p.Eq == null && p.Subtitle == null && p.Video == null))
         { error = "The backup does not contain any preferences."; return false; }
 
         var s = current.Clone();
@@ -398,6 +400,7 @@ public static class PreferencesBackup
         if (p.Shortcuts != null) s.Shortcuts = p.Shortcuts;
         if (p.Eq != null) s.Eq = p.Eq;
         if (p.Subtitle != null) s.Subtitle = p.Subtitle;
+        if (p.Video != null) s.Video = p.Video;
         if (p.Eq != null || p.Subtitle != null) s.AudioDevice = p.AudioDevice;   // a full export carries the output device too
 
         string before = JsonSerializer.Serialize(s, Opt);

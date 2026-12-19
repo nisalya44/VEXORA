@@ -31,8 +31,8 @@ public class SubtitleStyle
 
 public class AppSettings
 {
-    /// <summary>Settings file format. 0 = a Phase 2D file (no version stored), 2 = Phase 2E. New fields only ever get defaults, so older files keep loading.</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>Settings file format. 0 = a Phase 2D file (no version stored), 2 = Phase 2E, 3 = Phase 3A (adds "Video"). New fields only ever get defaults, so older files keep loading.</summary>
+    public const int CurrentVersion = 3;
     private static readonly JsonSerializerOptions CloneOptions = new();
 
     public int SchemaVersion { get; set; }
@@ -48,6 +48,9 @@ public class AppSettings
     public PlaylistSettings Playlist { get; set; } = new();
     public ShortcutSettings Shortcuts { get; set; } = new();
     public SessionState Session { get; set; } = new();
+
+    // Phase 3A
+    public VideoSettings Video { get; set; } = new();
 
     /// <summary>Replaces anything missing or out of range with defaults so a damaged file can never break playback.</summary>
     public AppSettings Sanitize()
@@ -73,6 +76,7 @@ public class AppSettings
         Playlist = (Playlist ?? new()).Sanitize();
         Shortcuts = (Shortcuts ?? new()).Sanitize();
         Session = (Session ?? new()).Sanitize();
+        Video = (Video ?? new()).Sanitize();
 
         // Migration: a Phase 2D file has no version and none of the new sections; they simply keep their defaults.
         if (SchemaVersion < CurrentVersion) SchemaVersion = CurrentVersion;
@@ -87,7 +91,7 @@ public class AppSettings
     public void ApplyPreferences(AppSettings o)
     {
         General = o.General; Appearance = o.Appearance; Playback = o.Playback; Library = o.Library; Playlist = o.Playlist; Shortcuts = o.Shortcuts;
-        Eq = o.Eq; Subtitle = o.Subtitle; AudioDevice = o.AudioDevice;
+        Eq = o.Eq; Subtitle = o.Subtitle; AudioDevice = o.AudioDevice; Video = o.Video;
     }
 
     private static float Clean(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0 : Math.Clamp(v, -20f, 20f);

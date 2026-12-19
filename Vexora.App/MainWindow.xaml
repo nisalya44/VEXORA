@@ -42,6 +42,14 @@
     <MenuItem Header="Volume Down" Tag="VolumeDown" Command="{Binding VolumeStepCommand}" CommandParameter="-5"/>
    </MenuItem>
    <MenuItem Header="_Video">
+    <MenuItem Header="Video Effects..." Tag="VideoEffects" Click="ShowVideoEffects"/>
+    <Separator/>
+    <MenuItem x:Name="AspectMenu" Header="Aspect Ratio" SubmenuOpened="AspectOpened"><MenuItem Header="(loading)" IsEnabled="False"/></MenuItem>
+    <MenuItem x:Name="ZoomMenu" Header="Zoom" SubmenuOpened="ZoomOpened"><MenuItem Header="(loading)" IsEnabled="False"/></MenuItem>
+    <MenuItem x:Name="CropMenu" Header="Crop" SubmenuOpened="CropOpened"><MenuItem Header="(loading)" IsEnabled="False"/></MenuItem>
+    <MenuItem x:Name="DeinterlaceMenu" Header="Deinterlacing" SubmenuOpened="DeinterlaceOpened"><MenuItem Header="(loading)" IsEnabled="False"/></MenuItem>
+    <MenuItem Header="Reset Video Settings" Click="ResetVideoSettings"/>
+    <Separator/>
     <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
     <MenuItem Header="Snapshot..." Click="Snapshot"/>
    </MenuItem>
@@ -191,7 +199,7 @@
    </TabControl>
   </Border>
   <vlc:VideoView x:Name="Video" Background="Black">
-   <Grid x:Name="Overlay" Background="#01000000" AllowDrop="True" Drop="Dropped" MouseLeftButtonDown="VideoClick">
+   <Grid x:Name="Overlay" Background="#01000000" Focusable="True" FocusVisualStyle="{x:Null}" AllowDrop="True" Drop="Dropped" MouseLeftButtonDown="VideoClick">
     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
      <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
      <TextBlock Text="VEXORA" FontSize="44" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>

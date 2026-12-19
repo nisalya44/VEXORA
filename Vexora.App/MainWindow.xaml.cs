@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Vexora.Core;
 using Vexora.Infrastructure;
@@ -18,8 +19,9 @@ public partial class MainWindow : Window
     private readonly LibraryViewModel _lib;
     private readonly PlaylistManager _mgr;
     private readonly AvManager _av;
+    private readonly VideoManager _video;
     private readonly ShortcutMap _keys = new();
-    private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin;
+    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
@@ -33,6 +35,7 @@ public partial class MainWindow : Window
         _mgr = new PlaylistManager(_vm, store, settings);
         _vm.Manager = _mgr;
         _av = new AvManager(_vm, _player, settings);
+        _video = new VideoManager(_vm, _player, new VlcVideoEffects(_player.Native), settings);
         DataContext = _vm;
         Overlay.DataContext = _vm;
         _lib = new LibraryViewModel(store, new MediaScanner(), settings);
@@ -47,12 +50,18 @@ public partial class MainWindow : Window
         {
             await _mgr.LoadAsync();
             _av.Load();
+            _video.Load();
             RestoreSession();
             SyncStartup(interactive: false);
             await _lib.LoadAsync();
         };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
+        // The video lives in its own overlay window. Without this the first click on the video leaves keyboard focus in a window
+        // that has nothing focusable, so F, Space, Esc and the other shortcuts did nothing until you clicked the title bar.
+        Overlay.Loaded += (_, _) => Overlay.Focus();
+        Video.SizeChanged += (_, _) => { if (!_nudging) { _surfaceTimer.Stop(); _surfaceTimer.Start(); } };
+        _surfaceTimer.Tick += (_, _) => { _surfaceTimer.Stop(); RefreshVideoSurface(); };
         Closing += (_, _) =>
         {
             _vm.SavePosition();                   // while the player is still alive
@@ -62,7 +71,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _settings.Changed -= OnSettingsChanged;
-            _mgr.Flush(); _av.Flush(); _vm.Shutdown();
+            _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown();
             _settings.Flush();                    // one last, serialised write of everything
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };
@@ -138,7 +147,7 @@ public partial class MainWindow : Window
         if (all || section == "Shortcuts") RebuildShortcuts();
         if (all || section == "Appearance") { ApplyScale(); if (_settings.Current.Appearance.SmoothTransitions) Fade(); }
         if (all || section == "General") SyncStartup(interactive: true);
-        if (all) _av.ReloadFromSettings();
+        if (all) { _av.ReloadFromSettings(); _video.ReloadFromSettings(); }
     }
 
     /// <summary>Makes the Windows startup entry match the setting. Turning the option off always removes the entry, so nothing is left running or registered.</summary>
@@ -376,8 +385,33 @@ public partial class MainWindow : Window
         ResizeMode = enter ? ResizeMode.NoResize : ResizeMode.CanResize;
         Bar.Visibility = enter ? Visibility.Collapsed : Visibility.Visible;
         WindowState = enter ? WindowState.Maximized : _prevState;
+        Overlay.Focus();                                   // Esc and F must work straight away in both directions
+        _surfaceTimer.Stop(); _surfaceTimer.Start();       // repaint the video area once the new size has settled
     }
-    private void VideoClick(object s, MouseButtonEventArgs e) { if (e.ClickCount == 2) ToggleFullscreen(); }
+    private void VideoClick(object s, MouseButtonEventArgs e)
+    {
+        Overlay.Focus(); Keyboard.Focus(Overlay);          // keyboard shortcuts keep working after a click on the video
+        if (e.ClickCount == 2) ToggleFullscreen();
+    }
+
+    // ---- video surface repair ----
+    // LibVLC draws into a native window hosted inside WPF. After a fullscreen switch, a resize or the playlist panel opening or closing,
+    // that window can lag behind by a frame and leave stale black or grey patches. Resizing the host by one pixel and back makes
+    // Windows resize and repaint the native window to exactly the available area. Only the video area is touched, never playback.
+    private readonly DispatcherTimer _surfaceTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
+    private bool _nudging;
+    private void RefreshVideoSurface()
+    {
+        if (!Video.IsLoaded || Video.ActualWidth < 8 || Video.ActualHeight < 8 || _nudging) return;
+        _nudging = true;
+        Video.Width = Video.ActualWidth - 1;
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+        {
+            Video.ClearValue(WidthProperty);
+            Video.UpdateLayout();
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => _nudging = false));
+        }));
+    }
     private void PlaySelected(object s, MouseButtonEventArgs e)
     {
         if (PlaylistList.SelectedItem is MediaItem item) _vm.Start(_vm.Playlist.IndexOf(item), resume: true);
@@ -415,6 +449,7 @@ public partial class MainWindow : Window
             case "ResetSync": _av.ResetSync(); break;
             case "OpenFile": _vm.Add(Pick(Media)); break;
             case "OpenPreferences": OpenPreferences(); break;
+            case "VideoEffects": OpenVideoEffects(); break;
             default: return false;
         }
         return true;
@@ -486,6 +521,68 @@ public partial class MainWindow : Window
         _subWin = new SubtitleSettingsWindow(_av) { Owner = this };
         _subWin.Closed += (_, _) => _subWin = null;
         _subWin.Show();
+    }
+
+    // ---------------------------------------------------------------- Phase 3A: video effects
+    private void ShowVideoEffects(object s, RoutedEventArgs e) => OpenVideoEffects();
+    private void OpenVideoEffects()
+    {
+        if (_fxWin != null)
+        {
+            if (_fxWin.WindowState == WindowState.Minimized) _fxWin.WindowState = WindowState.Normal;
+            _fxWin.Activate();
+            return;
+        }
+        _fxWin = new VideoEffectsWindow(_video, _settings.Current.Appearance.SmoothTransitions) { Owner = this };
+        _fxWin.Closed += (_, _) => _fxWin = null;
+        _fxWin.Show();
+    }
+    private void ResetVideoSettings(object s, RoutedEventArgs e) => _video.ResetEverythingCommand.Execute(null);
+
+    private void AspectOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, AspectMenu)) return;
+        var m = AspectMenu; m.Items.Clear();
+        string cur = _video.CurrentAspect;
+        foreach (var c in VideoOptions.AspectChoices) { var v = c.Value; m.Items.Add(Entry(c.Label, cur == v, (_, _) => _video.SetAspect(v))); }
+        if (cur.Length > 0 && !VideoOptions.AspectChoices.Any(c => c.Value == cur)) m.Items.Add(Entry("Custom: " + cur, true, null, false));
+        m.Items.Add(new Separator());
+        m.Items.Add(Entry("Custom ratio...", false, (_, _) => OpenVideoEffects()));
+    }
+    private void ZoomOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, ZoomMenu)) return;
+        var m = ZoomMenu; m.Items.Clear();
+        float cur = _video.CurrentZoom;
+        foreach (var z in VideoOptions.ZoomChoices)
+        {
+            var zz = z;
+            string label = z <= 0 ? "Fit to window (default)" : z == 1f ? "1.0x (original size)" : VideoOptions.ZoomLabel(z);
+            m.Items.Add(Entry(label, Math.Abs(cur - z) < 0.001f, (_, _) => _video.SetZoom(zz)));
+        }
+        if (cur > 0 && !VideoOptions.ZoomChoices.Any(z => Math.Abs(z - cur) < 0.001f)) m.Items.Add(Entry("Custom: " + VideoOptions.ZoomLabel(cur), true, null, false));
+        m.Items.Add(new Separator());
+        m.Items.Add(Entry("Custom zoom...", false, (_, _) => OpenVideoEffects()));
+        m.Items.Add(Entry("Reset zoom", false, (_, _) => _video.SetZoom(0)));
+    }
+    private void CropOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, CropMenu)) return;
+        var m = CropMenu; m.Items.Clear();
+        string cur = _video.CurrentCrop;
+        foreach (var c in VideoOptions.CropChoices) { var v = c.Value; m.Items.Add(Entry(c.Label, cur == v, (_, _) => _video.SetCrop(v))); }
+        if (cur.Length > 0 && !VideoOptions.CropChoices.Any(c => c.Value == cur)) m.Items.Add(Entry(_video.CropText, true, null, false));
+        m.Items.Add(new Separator());
+        m.Items.Add(Entry("Custom crop...", false, (_, _) => OpenVideoEffects()));
+    }
+    private void DeinterlaceOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, DeinterlaceMenu)) return;
+        var m = DeinterlaceMenu; m.Items.Clear();
+        string cur = _video.CurrentDeinterlace;
+        m.Items.Add(Entry("For interlaced video only", false, null, false));
+        m.Items.Add(new Separator());
+        foreach (var c in VideoOptions.DeinterlaceChoices) { var v = c.Value; m.Items.Add(Entry(c.Label, cur == v, (_, _) => _video.SetDeinterlace(v))); }
     }
 
     // ---------------------------------------------------------------- Phase 2E: Preferences

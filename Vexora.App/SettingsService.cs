@@ -90,20 +90,21 @@ public sealed class SettingsService
             case "Library": Current.Library = new(); break;
             case "Playlist": Current.Playlist = new(); break;
             case "Shortcuts": Current.Shortcuts = new(); break;
+            case "Video": Current.Video = new(); break;
             default: return;
         }
         Notify(section);
     }
 
     /// <summary>
-    /// Resets every preference: all Preferences pages plus equalizer, subtitle appearance and output device.
+    /// Resets every preference: all Preferences pages plus equalizer, subtitle appearance, output device and video effects.
     /// Session data (window layout, last media, resume positions) and the library, history and playlist files are not touched.
     /// </summary>
     public void ResetPreferences()
     {
         Current.General = new(); Current.Appearance = new(); Current.Playback = new();
         Current.Library = new(); Current.Playlist = new(); Current.Shortcuts = new();
-        Current.Eq = new(); Current.Subtitle = new(); Current.AudioDevice = null;
+        Current.Eq = new(); Current.Subtitle = new(); Current.AudioDevice = null; Current.Video = new();
         Notify(All);
     }
 
