@@ -19,6 +19,7 @@
  <Geometry x:Key="IcoNext">M11,3 H13 V13 H11 Z M3,3 L10,8 L3,13 Z</Geometry>
  <Geometry x:Key="IcoVolume">M2,6 H5 L9,2.5 V13.5 L5,10 H2 Z M10.5,5 Q13,8 10.5,11 L11.5,12 Q15,8 11.5,4 Z</Geometry>
  <Geometry x:Key="IcoFull">M2,2 H6 V3.5 H3.5 V6 H2 Z M10,2 H14 V6 H12.5 V3.5 H10 Z M2,10 H3.5 V12.5 H6 V14 H2 Z M12.5,10 H14 V14 H10 V12.5 H12.5 Z</Geometry>
+ <Geometry x:Key="IcoBookmark">M4,2 H12 V14 L8,10.5 L4,14 Z</Geometry>
  <Geometry x:Key="IcoList">M2,3 H14 V4.5 H2 Z M2,7.25 H14 V8.75 H2 Z M2,11.5 H14 V13 H2 Z</Geometry>
  <Geometry x:Key="IcoFolder">M1.5,3 H6 L7.5,4.5 H14.5 V13 H1.5 Z</Geometry>
  <Geometry x:Key="IcoFile">M3,1.5 H9.5 L13,5 V14.5 H3 Z</Geometry>

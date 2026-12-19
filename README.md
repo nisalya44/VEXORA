@@ -30,3 +30,12 @@ Open **Video > Video Effects...** (Ctrl+E). Everything is applied live by LibVLC
 
 Video settings are stored in the same `settings.json`, under `Video`. Two switches decide whether the picture, or zoom/aspect/crop, carry over to the next video.
 
+
+## Smart timeline, chapters and bookmarks (Phase 3B)
+
+- **Timeline** (control bar): click or drag to seek. While dragging only a preview time is shown; one seek is sent when you let go. Hover shows the time (and chapter). Hours keep counting past 24, e.g. `25:15:30`.
+- **Bookmarks** (side panel, *Bookmarks* tab, or `Ctrl+B`): per-file, with name and note, shown as gold diamonds above the timeline. Click a diamond or double-click a row to jump. `Ctrl+Left` / `Ctrl+Right` go to the previous / next bookmark, `Ctrl+Shift+B` shows the tab.
+- **Chapters**: shown as notches on the timeline and in *Playback > Chapters* when the file contains them. `Ctrl+PageUp` / `Ctrl+PageDown` change chapter. Files without chapters simply show none.
+- **Jump to Time** (`Ctrl+T`, *Playback* menu): type `HH:MM:SS`, `MM:SS` or seconds.
+- Bookmarks are saved in `%LocalAppData%\VEXORA\settings.json` under the session data. *Reset preferences* and preferences backup/import never touch them.
+- No video thumbnail preview: it would need a second decoder running next to playback, which is not worth the risk to stability.

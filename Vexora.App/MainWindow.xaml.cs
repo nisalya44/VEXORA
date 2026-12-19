@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private readonly PlaylistManager _mgr;
     private readonly AvManager _av;
     private readonly VideoManager _video;
+    private readonly BookmarkManager _bookmarks;
+    private readonly ChapterManager _chapters;
     private readonly ShortcutMap _keys = new();
     private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin;
     private Point _dragStart; private MediaItem? _dragItem;
@@ -36,8 +38,12 @@ public partial class MainWindow : Window
         _vm.Manager = _mgr;
         _av = new AvManager(_vm, _player, settings);
         _video = new VideoManager(_vm, _player, new VlcVideoEffects(_player.Native), settings);
+        _bookmarks = new BookmarkManager(_vm, settings);
+        _chapters = new ChapterManager(_vm, new VlcChapters(_player.Native));
         DataContext = _vm;
         Overlay.DataContext = _vm;
+        BookmarkPanel.DataContext = _bookmarks;
+        WireTimeline();
         _lib = new LibraryViewModel(store, new MediaScanner(), settings);
         LibPanel.DataContext = _lib;
         RecentPanel.DataContext = _lib;
@@ -178,6 +184,7 @@ public partial class MainWindow : Window
         _keys.Rebuild(_settings.Current.Shortcuts);
         SetHints(MainMenu.Items);
         PlayBtn.ToolTip = Hint("Play / Pause", "PlayPause");
+        BmBtn.ToolTip = Hint("Add bookmark", "AddBookmark");
         SubBtn.ToolTip = Hint("Subtitles on / off", "ToggleSubtitles");
         FsBtn.ToolTip = Hint("Fullscreen", "Fullscreen");
     }
@@ -450,6 +457,13 @@ public partial class MainWindow : Window
             case "OpenFile": _vm.Add(Pick(Media)); break;
             case "OpenPreferences": OpenPreferences(); break;
             case "VideoEffects": OpenVideoEffects(); break;
+            case "JumpToTime": OpenJumpToTime(); break;
+            case "PrevChapter": _chapters.Previous(); break;
+            case "NextChapter": _chapters.Next(); break;
+            case "AddBookmark": _bookmarks.Add(null, null); break;
+            case "PrevBookmark": _bookmarks.Previous(); break;
+            case "NextBookmark": _bookmarks.Next(); break;
+            case "ShowBookmarks": OpenBookmarks(); break;
             default: return false;
         }
         return true;
@@ -501,6 +515,89 @@ public partial class MainWindow : Window
     private void SubDelayUp(object s, RoutedEventArgs e) => _av.AdjustSubtitleDelay(50);
     private void SubDelayDown(object s, RoutedEventArgs e) => _av.AdjustSubtitleDelay(-50);
     private void ResetSync(object s, RoutedEventArgs e) => _av.ResetSync();
+    // ---------------------------------------------------------------- Phase 3B: timeline, chapters, bookmarks, jump to time
+    private void WireTimeline()
+    {
+        Timeline.Bookmarks = _bookmarks.Markers;
+        Timeline.Chapters = _chapters.Chapters;
+        _bookmarks.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(BookmarkManager.Markers)) Timeline.Bookmarks = _bookmarks.Markers; };
+        _chapters.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ChapterManager.Chapters)) Timeline.Chapters = _chapters.Chapters;
+            if (e.PropertyName is nameof(ChapterManager.CurrentText) or nameof(ChapterManager.Chapters))
+            {
+                ChapterLabel.Text = _chapters.CurrentText;
+                ChapterLabel.Visibility = _chapters.CurrentText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+        };
+        Timeline.SeekRequested += f => _vm.SeekFraction(f);               // one native seek, when the click or drag ends
+        Timeline.MarkerClicked += m => _bookmarks.JumpToMarker(m);
+        _player.MediaStarted += () => Dispatcher.BeginInvoke(new Action(_chapters.OnMediaStarted));   // LibVLC thread: hop to the UI thread
+    }
+
+    private void OpenJumpToTime()
+    {
+        if (_vm.DurationMs <= 0 || !_vm.HasLoadedMedia) { _vm.Status = "Play a video first to jump to a time"; return; }
+        var w = new JumpToTimeWindow(_vm.DurationMs, _vm.CurrentTimeMs) { Owner = this };
+        if (w.ShowDialog() == true) { if (_vm.SeekToMs(w.ResultMs)) _vm.Status = "Jumped to " + TimeFormat.Format(w.ResultMs); }
+        Overlay.Focus();
+    }
+    private void JumpToTime(object s, RoutedEventArgs e) => OpenJumpToTime();
+
+    private void OpenBookmarks()
+    {
+        _vm.ShowPlaylist = true;
+        Tabs.SelectedItem = BookmarksTab;
+    }
+    private void ShowBookmarks(object s, RoutedEventArgs e) => OpenBookmarks();
+    private void AddBookmark(object s, RoutedEventArgs e) => _bookmarks.Add(null, null);
+    private void AddBookmarkFromPanel(object s, RoutedEventArgs e) => _bookmarks.AddFromPanel();
+    private void PrevBookmark(object s, RoutedEventArgs e) => _bookmarks.Previous();
+    private void NextBookmark(object s, RoutedEventArgs e) => _bookmarks.Next();
+    private void PrevChapter(object s, RoutedEventArgs e) => _chapters.Previous();
+    private void NextChapter(object s, RoutedEventArgs e) => _chapters.Next();
+
+    private static BookmarkItem? ItemOf(object s) => (s as FrameworkElement)?.DataContext as BookmarkItem;
+    private void BookmarkGo(object s, RoutedEventArgs e) { if (ItemOf(s) is { } b) _bookmarks.Jump(b); }
+    private void BookmarkDelete(object s, RoutedEventArgs e) { if (ItemOf(s) is { } b) _bookmarks.Remove(b); }
+    private void BookmarkEdit(object s, RoutedEventArgs e)
+    {
+        if (ItemOf(s) is not { } b) return;
+        var w = new BookmarkEditWindow(b.Name, b.Note, b.TimeText) { Owner = this };
+        if (w.ShowDialog() == true) _bookmarks.Update(b, w.BookmarkName, w.BookmarkNote);
+    }
+    private void BookmarkDouble(object s, MouseButtonEventArgs e)
+    {
+        // Only a double-click on the row itself jumps; the small buttons handle their own clicks.
+        for (var d = e.OriginalSource as DependencyObject; d != null && !ReferenceEquals(d, BookmarkList); d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ButtonBase) return;
+        if (BookmarkList.SelectedItem is BookmarkItem b) _bookmarks.Jump(b);
+    }
+    private void ClearBookmarks(object s, RoutedEventArgs e)
+    {
+        int n = _bookmarks.Items.Count;
+        if (n == 0) return;
+        if (MessageBox.Show(this, $"Delete all {n} bookmark{(n == 1 ? "" : "s")} for this media?\nThe media file itself is not changed. Bookmarks of other files are kept.", "Clear bookmarks", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _bookmarks.Clear();
+    }
+
+    private void ChaptersOpened(object s, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, ChapterMenu)) return;
+        ChapterMenu.Items.Clear();
+        var list = _chapters.Chapters;
+        if (list.Count < 2)
+        {
+            ChapterMenu.Items.Add(Entry(_chapters.IsSupported ? "(this media has no chapters)" : "(chapters are not available in this player build)", false, null, false));
+            return;
+        }
+        for (int i = 0; i < list.Count && i < 200; i++)
+        {
+            int idx = i;
+            ChapterMenu.Items.Add(Entry($"{i + 1}. {list[i].Name}   {TimeFormat.Format(list[i].StartMs)}", i == _chapters.CurrentIndex, (_, _) => _chapters.GoTo(idx)));
+        }
+    }
+
     private void ShowEqualizer(object s, RoutedEventArgs e)
     {
         if (_eqWin != null) { _eqWin.Activate(); return; }
