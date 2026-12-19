@@ -176,6 +176,9 @@ public static class ShortcutActions
         new("ShowBookmarks", "Show bookmarks", "Bookmarks", "Ctrl+Shift+B"),
         new("OpenFile", "Open file", "General", "Ctrl+O"),
         new("OpenPreferences", "Open Preferences", "General", "Ctrl+OemComma"),
+        // Phase 3D. Added last on purpose: if an older settings.json already uses Ctrl+I for another action, that binding wins and this one
+        // simply starts unassigned (ShortcutSettings.Sanitize never lets two actions share a key), so no saved shortcut is ever taken over.
+        new("MediaInformation", "Media information", "General", "Ctrl+I"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);

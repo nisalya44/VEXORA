@@ -76,7 +76,7 @@
     <MenuItem Header="Subtitle Appearance..." Click="ShowSubSettings"/>
    </MenuItem>
    <MenuItem Header="Tool_s">
-    <MenuItem Header="Media Information" IsEnabled="False"/>
+    <MenuItem Header="Media Information..." Tag="MediaInformation" Click="ShowMediaInformation"/>
     <MenuItem Header="Preferences..." Tag="OpenPreferences" Click="ShowPreferences"/>
    </MenuItem>
    <MenuItem Header="V_iew">
@@ -147,7 +147,7 @@
      </DockPanel>
      <Grid Grid.Row="4">
       <ListBox x:Name="PlaylistList" ItemsSource="{Binding Playlist}" SelectionMode="Extended" AllowDrop="True" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="PlaySelected" Drop="PlaylistDrop" PreviewMouseLeftButtonDown="DragStart" PreviewMouseMove="DragMove" PreviewMouseRightButtonDown="SelectOnRightClick">
-       <ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="pl|play" Click="Ctx"/><MenuItem Header="Play Next" Tag="pl|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="pl|queue" Click="Ctx"/><Separator/><MenuItem Header="Move Up" Tag="-1" Click="MoveTracks"/><MenuItem Header="Move Down" Tag="1" Click="MoveTracks"/><MenuItem Header="Remove from Playlist" Tag="x" Click="RemoveTracks"/></ContextMenu></ListBox.ContextMenu>
+       <ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="pl|play" Click="Ctx"/><MenuItem Header="Play Next" Tag="pl|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="pl|queue" Click="Ctx"/><Separator/><MenuItem Header="Media Information" Tag="pl|info" Click="Ctx"/><Separator/><MenuItem Header="Move Up" Tag="-1" Click="MoveTracks"/><MenuItem Header="Move Down" Tag="1" Click="MoveTracks"/><MenuItem Header="Remove from Playlist" Tag="x" Click="RemoveTracks"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate>
         <Grid ToolTip="{Binding Path}"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
          <TextBlock Text="&#x25B6;" Foreground="{DynamicResource Accent}" FontSize="10" Margin="0,0,8,0" VerticalAlignment="Center"><TextBlock.Visibility><MultiBinding Converter="{StaticResource Same}"><Binding/><Binding Path="DataContext.Selected" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></TextBlock.Visibility></TextBlock>
@@ -179,7 +179,7 @@
        <TextBlock Text="{Binding}" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
      </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
      <Grid Grid.Row="5" Margin="0,6,0,0">
-      <ListBox ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="LibPlay" x:Name="LibList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="lib|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="lib|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="lib|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="lib|queue" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
+      <ListBox ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="LibPlay" x:Name="LibList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="lib|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="lib|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="lib|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="lib|queue" Click="Ctx"/><Separator/><MenuItem Header="Media Information" Tag="lib|info" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate><StackPanel ToolTip="{Binding Path}">
         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
         <TextBlock FontSize="11" Foreground="{DynamicResource Muted}"><Run Text="{Binding Kind, Mode=OneTime}"/><Run Text=" - "/><Run Text="{Binding Size, Converter={StaticResource Size}, Mode=OneTime}"/></TextBlock>
@@ -192,7 +192,7 @@
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel Margin="4,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear History" Click="ClearRecent"/><TextBlock Text="Recently opened" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/></DockPanel>
      <Grid Grid.Row="1">
-      <ListBox ItemsSource="{Binding Recent}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="RecentPlay" x:Name="RecentList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="recent|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="recent|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="recent|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="recent|queue" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
+      <ListBox ItemsSource="{Binding Recent}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="RecentPlay" x:Name="RecentList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="recent|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="recent|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="recent|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="recent|queue" Click="Ctx"/><Separator/><MenuItem Header="Media Information" Tag="recent|info" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate><DockPanel ToolTip="{Binding Path}">
         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24" Click="RemoveRecent" ToolTip="Remove from history"><TextBlock Text="x" Foreground="{DynamicResource Muted}"/></Button>
         <StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
@@ -261,7 +261,7 @@
      </DockPanel>
      <Grid Grid.Row="1">
       <ListBox x:Name="ContinueList" ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="ContinueDouble" KeyDown="ContinueKey" PreviewMouseRightButtonDown="SelectOnRightClick" AutomationProperties.Name="Continue Watching list">
-       <ListBox.ContextMenu><ContextMenu><MenuItem Header="Resume" Tag="resume" Click="ContinueCtx"/><MenuItem Header="Start Over" Tag="startover" Click="ContinueCtx"/><Separator/><MenuItem Header="Remove Resume Position" Tag="remove" Click="ContinueCtx"/><MenuItem Header="Mark as Finished" Tag="finish" Click="ContinueCtx"/></ContextMenu></ListBox.ContextMenu>
+       <ListBox.ContextMenu><ContextMenu><MenuItem Header="Resume" Tag="resume" Click="ContinueCtx"/><MenuItem Header="Start Over" Tag="startover" Click="ContinueCtx"/><MenuItem Header="Media Information" Tag="info" Click="ContinueCtx"/><Separator/><MenuItem Header="Remove Resume Position" Tag="remove" Click="ContinueCtx"/><MenuItem Header="Mark as Finished" Tag="finish" Click="ContinueCtx"/></ContextMenu></ListBox.ContextMenu>
        <ListBox.ItemTemplate><DataTemplate>
         <StackPanel ToolTip="{Binding Path}">
          <DockPanel>

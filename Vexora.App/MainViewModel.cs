@@ -209,6 +209,8 @@ public partial class MainViewModel : ObservableObject
     // ---------------------------------------------------------------- Phase 3C: checkpoints
     private SessionState S => _settings.Current.Session;
     private static bool SamePath(string? a, string? b) => a != null && b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Normalised path of the file loaded in the player (null when nothing is). Read-only, for Media Information.</summary>
+    public string? PlayingPath => _playingPath;
     private bool IsPlayingPath(string path) => SamePath(_playingPath, ResumeRules.NormalizePath(path));
 
     /// <summary>

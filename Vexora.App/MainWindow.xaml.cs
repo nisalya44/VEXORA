@@ -24,7 +24,7 @@ public partial class MainWindow : Window
     private readonly ChapterManager _chapters;
     private readonly ContinueWatchingManager _cw;
     private readonly ShortcutMap _keys = new();
-    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin;
+    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private MediaInspectionService? _inspect;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
@@ -255,6 +255,7 @@ public partial class MainWindow : Window
             case "startover": if (EnsureAvailable(i)) _cw.StartOver(i); break;
             case "remove": _cw.Remove(i); break;
             case "finish": _cw.MarkFinished(i); break;
+            case "info": OpenMediaInformation(i.Path); break;      // read-only: works for a file that is currently missing, too
         }
     }
     private void ContinueDouble(object s, MouseButtonEventArgs e)
@@ -392,6 +393,7 @@ public partial class MainWindow : Window
             case "add": _mgr.AddPaths(new[] { path }); break;
             case "next": _mgr.QueueNext(path); break;
             case "queue": _mgr.Enqueue(path); break;
+            case "info": OpenMediaInformation(path); break;
         }
     }
     private static ListBoxItem? ItemAt(ListBox lb, object src) => src is DependencyObject d ? ItemsControl.ContainerFromElement(lb, d) as ListBoxItem : null;
@@ -504,6 +506,7 @@ public partial class MainWindow : Window
     {
         switch (id)
         {
+            case "MediaInformation": OpenMediaInformation(); break;
             case "PlayPause": _vm.PlayPauseCommand.Execute(null); break;
             case "Stop": _vm.StopCommand.Execute(null); break;
             case "Next": _vm.NextCommand.Execute(null); break;
@@ -686,6 +689,49 @@ public partial class MainWindow : Window
         _subWin = new SubtitleSettingsWindow(_av) { Owner = this };
         _subWin.Closed += (_, _) => _subWin = null;
         _subWin.Show();
+    }
+
+    // ---------------------------------------------------------------- Phase 3D: media information
+    private void ShowMediaInformation(object s, RoutedEventArgs e) => OpenMediaInformation();
+
+    /// <summary>
+    /// Opens (or reuses) the one Media Information window. With no path it inspects the file that is playing, else the selected playlist item.
+    /// Inspecting never plays, pauses, seeks or changes anything: it parses a separate, disposable Media object.
+    /// </summary>
+    private void OpenMediaInformation(string? path = null)
+    {
+        path ??= _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            MessageBox.Show(DialogOwner, "Open or select a file first, then choose Media Information.", "Media Information", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (_infoWin == null)
+        {
+            _inspect ??= new MediaInspectionService(_player.CreateMediaInspector());
+            _infoWin = new MediaInformationWindow(new MediaInformationViewModel(_inspect, BuildLiveContext), _settings.Current.Appearance.SmoothTransitions) { Owner = this };
+            _infoWin.Closed += (_, _) => _infoWin = null;
+            _infoWin.Show();
+        }
+        else if (_infoWin.WindowState == WindowState.Minimized) _infoWin.WindowState = WindowState.Normal;
+        _infoWin.Activate();
+        _infoWin.Inspect(path);
+    }
+
+    /// <summary>Playback-only facts (selected tracks, added subtitle files, chapters, a state snapshot). Null unless this exact file is the one loaded.</summary>
+    private LiveContext? BuildLiveContext(string path)
+    {
+        if (_vm.PlayingPath is not { } playing || !string.Equals(playing, ResumeRules.NormalizePath(path), StringComparison.OrdinalIgnoreCase)) return null;
+        if (!_vm.HasLoadedMedia) return null;
+        int audio = _player.AudioTrack, sub = _player.SubtitleTrack;
+        string? Name(IReadOnlyList<TrackInfo> l, int id) => l.FirstOrDefault(t => t.Id == id)?.Name;
+        string? device = null;
+        try { var id = _player.CurrentAudioDevice; if (id != null) device = _player.AudioDevices.FirstOrDefault(d => d.Id == id)?.Name; } catch { }
+        string state; try { state = _player.Native.State.ToString(); } catch { state = _player.IsPlaying ? "Playing" : "Unknown"; }
+        var diag = new PlaybackDiagnostics(state, _player.Time, _player.Length, _player.IsSeekable,
+            audio >= 0 ? Name(_player.AudioTracks, audio) : null, sub >= 0 ? Name(_player.SubtitleTracks, sub) : null,
+            _vm.Speed, device, AppInfo.EngineVersion, DateTime.Now);
+        return new LiveContext(audio >= 0 ? audio : null, sub >= 0 ? sub : null, _av.ExternalSubtitles.ToList(), _chapters.Chapters.ToList(), diag);
     }
 
     // ---------------------------------------------------------------- Phase 3A: video effects
