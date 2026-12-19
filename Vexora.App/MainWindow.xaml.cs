@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly VideoManager _video;
     private readonly BookmarkManager _bookmarks;
     private readonly ChapterManager _chapters;
+    private readonly ContinueWatchingManager _cw;
     private readonly ShortcutMap _keys = new();
     private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin;
     private Point _dragStart; private MediaItem? _dragItem;
@@ -43,6 +44,8 @@ public partial class MainWindow : Window
         DataContext = _vm;
         Overlay.DataContext = _vm;
         BookmarkPanel.DataContext = _bookmarks;
+        _cw = new ContinueWatchingManager(_vm, settings);
+        ContinuePanel.DataContext = _cw;
         WireTimeline();
         _lib = new LibraryViewModel(store, new MediaScanner(), settings);
         LibPanel.DataContext = _lib;
@@ -174,9 +177,21 @@ public partial class MainWindow : Window
         finally { _syncingStartup = false; }
     }
 
-    private bool AskResume(string name, long ms) =>
-        MessageBox.Show(this, $"Continue \"{name}\" from {MainViewModel.FormatTime(ms)}?\n\nYes = resume, No = start from the beginning.",
-            "Resume playback", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+    /// <summary>The resume prompt. Cancel (button, Escape or closing) returns Cancel: the caller then changes nothing.</summary>
+    private ResumePromptResult AskResume(ResumePromptInfo info)
+    {
+        var w = new ResumeDialog(info) { Owner = DialogOwner };
+        w.ShowDialog();
+        return w.Choice;
+    }
+
+    /// <summary>Writes everything that matters right now: used when Windows is ending the session.</summary>
+    public void SaveBeforeExit()
+    {
+        _vm.SavePosition(CheckpointReason.Lifecycle);
+        CaptureSession();
+        _settings.Flush();
+    }
 
     // ---------------------------------------------------------------- shortcut hints
     private void RebuildShortcuts()
@@ -208,6 +223,59 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- library and recent
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
     private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }
+    private void ShowContinue(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedItem = ContinueTab; }
+
+    // ---------------------------------------------------------------- Phase 3C: Continue Watching
+    private void TabsChanged(object s, SelectionChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, Tabs)) return;              // selection changes of lists inside the tabs bubble up to here
+        if (ReferenceEquals(Tabs.SelectedItem, ContinueTab)) _cw.RefreshAvailability();
+    }
+    private static ContinueItem? CwItem(object s) => (s as FrameworkElement)?.DataContext as ContinueItem;
+
+    /// <summary>True when the file exists. Otherwise explains it and offers to drop the saved position (the app never crashes on a missing file).</summary>
+    private bool EnsureAvailable(ContinueItem item)
+    {
+        if (File.Exists(item.Path)) return true;
+        var r = MessageBox.Show(DialogOwner, $"This file is no longer available:\n{item.Path}\n\nRemove its saved position from Continue Watching?\nNothing else is deleted.",
+            "File not found", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (r == MessageBoxResult.Yes) _cw.Remove(item);
+        return false;
+    }
+    private void CwResume(object s, RoutedEventArgs e) { if (CwItem(s) is { } i && EnsureAvailable(i)) _cw.Resume(i); }
+    private void CwStartOver(object s, RoutedEventArgs e) { if (CwItem(s) is { } i && EnsureAvailable(i)) _cw.StartOver(i); }
+    private void CwRemove(object s, RoutedEventArgs e) { if (CwItem(s) is { } i) _cw.Remove(i); }
+    private void CwFinish(object s, RoutedEventArgs e) { if (CwItem(s) is { } i) _cw.MarkFinished(i); }
+    private void ContinueCtx(object s, RoutedEventArgs e)
+    {
+        if (ContinueList.SelectedItem is not ContinueItem i) return;
+        switch ((string)((FrameworkElement)s).Tag)
+        {
+            case "resume": if (EnsureAvailable(i)) _cw.Resume(i); break;
+            case "startover": if (EnsureAvailable(i)) _cw.StartOver(i); break;
+            case "remove": _cw.Remove(i); break;
+            case "finish": _cw.MarkFinished(i); break;
+        }
+    }
+    private void ContinueDouble(object s, MouseButtonEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d != null && !ReferenceEquals(d, ContinueList); d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ButtonBase) return;                                   // the small buttons handle their own clicks
+        if (ContinueList.SelectedItem is ContinueItem i && EnsureAvailable(i)) _cw.Resume(i);
+    }
+    private void ContinueKey(object s, KeyEventArgs e)
+    {
+        if (ContinueList.SelectedItem is not ContinueItem i) return;
+        if (e.Key == Key.Enter) { if (EnsureAvailable(i)) _cw.Resume(i); e.Handled = true; }
+        else if (e.Key == Key.Delete) { _cw.Remove(i); e.Handled = true; }
+    }
+    private void ClearContinue(object s, RoutedEventArgs e)
+    {
+        int n = _vm.ResumeRecordCount;
+        if (n == 0) return;
+        if (MessageBox.Show(this, $"Forget all {n} saved resume position{(n == 1 ? "" : "s")}?\nYour media files, bookmarks, playlists and history are not touched.", "Clear resume positions", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        _vm.ClearResumePoints();
+    }
     private async void AddLibraryFolder(object s, RoutedEventArgs e)
     {
         var d = new OpenFolderDialog();

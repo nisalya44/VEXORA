@@ -176,10 +176,25 @@
         <app:SettingRow Title="Start playing after opening media" Description="Off: opened files are loaded and selected, and wait for you to press Play.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding AutoPlayOnOpen}"/>
         </app:SettingRow>
-        <app:SettingRow Title="Resume where you left off" Description="Applies when you open or press Play on a file you stopped part-way through. Files left in the first 10 seconds or finished are not remembered. Stop forgets the position.">
-         <ComboBox Width="220" Height="30" SelectedIndex="{Binding ResumeMode}">
-          <ComboBoxItem Content="Never resume"/><ComboBoxItem Content="Ask me each time"/><ComboBoxItem Content="Always resume"/>
-         </ComboBox>
+        <app:SettingRow Title="Resume where you left off" Description="What happens when you open a file you stopped part-way through. The next and previous track never resume. Files left in the first 10 seconds are not remembered.">
+         <StackPanel>
+          <ComboBox Width="220" Height="30" SelectedIndex="{Binding ResumeMode}" AutomationProperties.Name="Resume mode">
+           <ComboBoxItem Content="Never resume"/><ComboBoxItem Content="Ask me each time"/><ComboBoxItem Content="Always resume"/>
+          </ComboBox>
+          <TextBlock Text="{Binding ResumeModeHelp}" Width="220" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,6,0,0"/>
+         </StackPanel>
+        </app:SettingRow>
+        <app:SettingRow Title="Count as watched at" Description="Once playback reaches this point on its own, the file leaves Continue Watching and will not resume near the end.">
+         <StackPanel Orientation="Horizontal">
+          <Slider Width="200" Minimum="90" Maximum="99" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding CompletionPercent}" AutomationProperties.Name="Completion threshold"/>
+          <TextBlock Text="{Binding CompletionPercent, StringFormat={}{0}%}" Width="46" TextAlignment="Right" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+         </StackPanel>
+        </app:SettingRow>
+        <app:SettingRow Title="Keep the position when stopping" Description="Off: Stop forgets where you were, so the file starts from the beginning next time. On: Stop keeps the position.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding KeepResumeOnStop}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Saved resume positions" Description="Forget every saved position. Your media files, bookmarks, history and playlists are not touched.">
+         <Button Style="{StaticResource PillButton}" Margin="0" Content="Clear all..." Click="ClearResumeClick"/>
         </app:SettingRow>
         <app:SettingRow Title="Seek forward" Description="How far the 'Seek forward' shortcut jumps.">
          <StackPanel Orientation="Horizontal">
@@ -196,7 +211,7 @@
        </StackPanel>
       </Border>
       <TextBlock Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="4,0,0,0"
-       Text="Default shuffle and repeat are on the Playlist page. Saved resume positions can be cleared on the Advanced page."/>
+       Text="Default shuffle and repeat are on the Playlist page. Saved resume positions can also be cleared on the Advanced page, or one by one in the Continue Watching tab."/>
      </StackPanel>
 
      <!-- ================= Library ================= -->

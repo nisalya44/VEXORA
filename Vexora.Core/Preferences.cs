@@ -78,6 +78,10 @@ public sealed class PlaybackSettings
     public bool AutoplayNext { get; set; } = true;
     public bool AutoPlayOnOpen { get; set; } = true;
     public int ResumeMode { get; set; } = ResumeNever;
+    /// <summary>Phase 3C. Percentage of the media after which it counts as watched and leaves Continue Watching (90-99).</summary>
+    public int CompletionPercent { get; set; } = ResumeRules.DefaultCompletionPercent;
+    /// <summary>Phase 3C. Off (default): Stop forgets the position, as before. On: Stop keeps it.</summary>
+    public bool KeepResumeOnStop { get; set; }
     public int SeekForwardSeconds { get; set; } = 10;
     public int SeekBackwardSeconds { get; set; } = 10;
 
@@ -87,6 +91,7 @@ public sealed class PlaybackSettings
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;
         DefaultSpeed = SpeedChoices.OrderBy(s => Math.Abs(s - DefaultSpeed)).First();
         ResumeMode = ResumeMode is >= 0 and <= 2 ? ResumeMode : ResumeNever;
+        CompletionPercent = ResumeRules.ClampPercent(CompletionPercent);
         SeekForwardSeconds = Math.Clamp(SeekForwardSeconds, 1, 300);
         SeekBackwardSeconds = Math.Clamp(SeekBackwardSeconds, 1, 300);
         return this;
@@ -285,9 +290,16 @@ public sealed class WindowBounds
 public sealed class ResumePoint
 {
     public string Path { get; set; } = "";
-    public double Position { get; set; }     // 0..1 of the media length
-    public long TimeMs { get; set; }
-    public DateTime SavedAt { get; set; }
+    public double Position { get; set; }     // 0..1 of the media length (kept for compatibility and as a fallback)
+    public long TimeMs { get; set; }         // the exact playback time: the preferred resume target
+    public DateTime SavedAt { get; set; }    // when this record was last written
+
+    // Phase 3C. Older settings files have none of these: they load as 0 / default and are interpreted safely.
+    public long DurationMs { get; set; }               // media length when it was saved (0 = unknown)
+    public DateTime LastPlayedAt { get; set; }         // when the file was last watched
+    public long FileSize { get; set; }                 // file size in bytes when saved (0 = unknown)
+    public long FileModifiedUtcTicks { get; set; }     // last-write time (UTC ticks) when saved (0 = unknown)
+    public bool Completed { get; set; }                // watched to the completion threshold (or marked as finished)
 }
 
 public sealed class SessionState
@@ -304,8 +316,8 @@ public sealed class SessionState
     /// <summary>Phase 3B. Bookmarks are application data, not preferences: "reset preferences" and backup import never touch this list.</summary>
     public List<Bookmark> Bookmarks { get; set; } = new();
 
-    /// <summary>Highest valid side-panel tab index (Playlist, Library, Recent, Queue, Bookmarks).</summary>
-    public const int MaxPanelTab = 4;
+    /// <summary>Highest valid side-panel tab index (Playlist, Library, Recent, Queue, Bookmarks, Continue Watching). New tabs are only ever appended, so saved indices keep their meaning.</summary>
+    public const int MaxPanelTab = 5;
 
     /// <summary>The bookmarks of one media file, oldest position first.</summary>
     public List<Bookmark> BookmarksFor(string path)
@@ -358,19 +370,111 @@ public sealed class SessionState
         return Bookmarks.RemoveAll(b => string.Equals(b.Path, n, StringComparison.OrdinalIgnoreCase));
     }
 
-    public ResumePoint? FindResume(string path) =>
-        ResumePoints.FirstOrDefault(r => string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
+    // ---- Phase 3C: resume records. One record per media file, matched by normalised absolute path (case-insensitive). ----
 
-    public void ClearResume(string path) =>
-        ResumePoints.RemoveAll(r => string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Stores where playback was left. Positions that are too early or almost at the end are not worth resuming and remove the entry.</summary>
-    public void SetResume(string path, double position, long timeMs)
+    public ResumePoint? FindResume(string path)
     {
-        ClearResume(path);
-        if (string.IsNullOrWhiteSpace(path) || timeMs < 10_000 || !(position > 0.001 && position < 0.97)) return;
-        ResumePoints.Insert(0, new ResumePoint { Path = path, Position = position, TimeMs = timeMs, SavedAt = DateTime.Now });
-        if (ResumePoints.Count > MaxResumePoints) ResumePoints.RemoveRange(MaxResumePoints, ResumePoints.Count - MaxResumePoints);
+        var n = ResumeRules.NormalizePath(path);
+        return n.Length == 0 ? null : ResumePoints.FirstOrDefault(r => string.Equals(r.Path, n, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Forgets the saved position of one file. Bookmarks and history are not touched. Returns true if a record existed.</summary>
+    public bool ClearResume(string path)
+    {
+        var n = ResumeRules.NormalizePath(path);
+        return n.Length > 0 && ResumePoints.RemoveAll(r => string.Equals(r.Path, n, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    /// <summary>Forgets every saved position (and completion mark). Returns how many records were removed.</summary>
+    public int ClearAllResume()
+    {
+        int n = ResumePoints.Count;
+        ResumePoints.Clear();
+        return n;
+    }
+
+    /// <summary>Unfinished media with a usable position, most recently watched first.</summary>
+    public List<ResumePoint> ContinueWatching() =>
+        ResumePoints.Where(r => !r.Completed).OrderByDescending(r => r.LastPlayedAt).ToList();
+
+    /// <summary>
+    /// Stores where playback is. See <see cref="ResumeRules.Classify"/>: too early, too short or an unconfirmed position near the end
+    /// is ignored (the previous record stays as it was); a position at the completion threshold marks the file as completed.
+    /// Returns Unchanged when the stored record already matches closely enough, so the caller can skip a disk write.
+    /// </summary>
+    public CheckpointOutcome Checkpoint(string path, long timeMs, long durationMs, FileFingerprint? file, int completionPercent, bool naturalProgress, bool ended, DateTime now)
+    {
+        var n = ResumeRules.NormalizePath(path);
+        if (n.Length == 0) return CheckpointOutcome.Ignored;
+        var kind = ResumeRules.Classify(timeMs, durationMs, completionPercent, naturalProgress, ended);
+        if (kind == CheckpointKind.Ignore) return CheckpointOutcome.Ignored;
+        var old = FindResume(n);
+        bool done = kind == CheckpointKind.Complete;
+        bool sameFile = old != null && old.FileSize == (file?.Size ?? 0) && old.FileModifiedUtcTicks == (file?.ModifiedUtcTicks ?? 0);
+        if (old != null && old.Completed == done && old.DurationMs == durationMs && sameFile
+            && (done || Math.Abs(old.TimeMs - timeMs) < ResumeRules.MinChangeMs)) return CheckpointOutcome.Unchanged;
+        if (old != null) ResumePoints.Remove(old);
+        ResumePoints.Insert(0, new ResumePoint
+        {
+            Path = n, TimeMs = timeMs, DurationMs = durationMs,
+            Position = done ? 1 : Math.Clamp(timeMs / (double)durationMs, 0, 1),
+            SavedAt = now, LastPlayedAt = now, Completed = done,
+            FileSize = file?.Size ?? 0, FileModifiedUtcTicks = file?.ModifiedUtcTicks ?? 0,
+        });
+        PruneResume();
+        return done ? CheckpointOutcome.Completed : CheckpointOutcome.Saved;
+    }
+
+    /// <summary>Marks a file as watched. It leaves Continue Watching and will not resume. Bookmarks are kept. Returns false if there is no record.</summary>
+    public bool MarkFinished(string path, long durationMs, DateTime now)
+    {
+        var r = FindResume(path);
+        if (r == null) return false;
+        r.Completed = true; r.Position = 1; r.SavedAt = now;
+        if (durationMs > 0) r.DurationMs = durationMs;
+        return true;
+    }
+
+    /// <summary>Keeps at most <see cref="MaxResumePoints"/> records: finished ones go first, then the oldest.</summary>
+    private void PruneResume()
+    {
+        while (ResumePoints.Count > MaxResumePoints)
+        {
+            int i = ResumePoints.FindLastIndex(r => r.Completed);
+            ResumePoints.RemoveAt(i >= 0 ? i : ResumePoints.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// Repairs resume records. Older files (before Phase 3C) have only path, fraction, time and save date: they stay valid,
+    /// the missing metadata stays "unknown", and nothing is replaced by a default merely because it was absent.
+    /// </summary>
+    private void SanitizeResume()
+    {
+        ResumePoints ??= new();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var clean = new List<ResumePoint>();
+        var now = DateTime.Now;
+        foreach (var r in ResumePoints)
+        {
+            if (r == null) continue;
+            var path = ResumeRules.NormalizePath(r.Path);
+            if (path.Length == 0 || !seen.Add(path)) continue;       // first (most recent) record of a file wins
+            r.Path = path;
+            if (!double.IsFinite(r.Position)) r.Position = 0;
+            r.Position = Math.Clamp(r.Position, 0, 1);
+            r.TimeMs = Math.Clamp(r.TimeMs, 0, BookmarkRules.MaxTimeMs);
+            if (!r.Completed && r.Position >= 1) r.Completed = true;
+            if (!r.Completed && r.TimeMs <= 0 && r.Position <= 0) { seen.Remove(path); continue; }   // nothing to resume
+            r.DurationMs = r.DurationMs is > 0 and <= BookmarkRules.MaxTimeMs ? r.DurationMs : 0;
+            if (r.FileSize < 0) r.FileSize = 0;
+            if (r.FileModifiedUtcTicks < 0 || r.FileModifiedUtcTicks > DateTime.MaxValue.Ticks) r.FileModifiedUtcTicks = 0;
+            if (r.SavedAt == default || r.SavedAt > now.AddDays(1)) r.SavedAt = r.LastPlayedAt != default && r.LastPlayedAt <= now.AddDays(1) ? r.LastPlayedAt : now;
+            if (r.LastPlayedAt == default || r.LastPlayedAt > now.AddDays(1)) r.LastPlayedAt = r.SavedAt;
+            clean.Add(r);
+            if (clean.Count >= MaxResumePoints) break;
+        }
+        ResumePoints = clean;
     }
 
     public SessionState Sanitize()
@@ -379,12 +483,7 @@ public sealed class SessionState
         if (Window != null && !Window.IsValid()) Window = null;
         if (PreferencesWindow != null && !PreferencesWindow.IsValid()) PreferencesWindow = null;
         if (string.IsNullOrWhiteSpace(LastMediaPath)) LastMediaPath = null;
-        ResumePoints ??= new();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        ResumePoints = ResumePoints
-            .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Path) && double.IsFinite(r.Position) && r.Position > 0 && r.Position < 1 && r.TimeMs >= 0)
-            .Where(r => seen.Add(r.Path))
-            .Take(MaxResumePoints).ToList();
+        SanitizeResume();
         SanitizeBookmarks();
         return this;
     }

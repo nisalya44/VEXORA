@@ -31,8 +31,8 @@ public class SubtitleStyle
 
 public class AppSettings
 {
-    /// <summary>Settings file format. 0 = a Phase 2D file (no version stored), 2 = Phase 2E, 3 = Phase 3A (adds "Video"), 4 = Phase 3B (adds Session.Bookmarks). New fields only ever get defaults, so older files keep loading.</summary>
-    public const int CurrentVersion = 4;
+    /// <summary>Settings file format. 0 = a Phase 2D file (no version stored), 2 = Phase 2E, 3 = Phase 3A (adds "Video"), 4 = Phase 3B (adds Session.Bookmarks), 5 = Phase 3C (resume records gain duration, file metadata and completion; Playback gains CompletionPercent and KeepResumeOnStop). New fields only ever get defaults, so older files keep loading.</summary>
+    public const int CurrentVersion = 5;
     private static readonly JsonSerializerOptions CloneOptions = new();
 
     public int SchemaVersion { get; set; }
