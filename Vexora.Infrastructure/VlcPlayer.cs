@@ -39,6 +39,12 @@ public sealed class VlcPlayer : IPlayer
         Native.SeekableChanged += (_, _) => ReadyChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Phase 3D: a media inspector that uses this player's own LibVLC instance (never a second one). It opens a separate, disposable
+    /// Media descriptor per file and never touches <see cref="Native"/>, so inspecting a file cannot affect what is playing.
+    /// </summary>
+    public IMediaInspector CreateMediaInspector() => new VlcMediaInspector(_vlc);
+
     public bool IsPlaying => Native.IsPlaying;
     public long Time => Math.Max(0, Native.Time);
     public long Length => Math.Max(0, Native.Length);

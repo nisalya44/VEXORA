@@ -42,6 +42,8 @@ public partial class AvManager : ObservableObject
     private readonly DispatcherTimer _eqTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
     private readonly DispatcherTimer _trackTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly List<string> _external = new();
+    /// <summary>Subtitle files the user added to the current media (read-only view, for Media Information).</summary>
+    public IReadOnlyList<string> ExternalSubtitles => _external;
     private AppSettings _s => _settings.Current;   // the one shared settings object; Phase 2E sections live in it too
     private bool _suppress, _keepState, _deviceActive;
     private (int Audio, int Sub)? _restore;
