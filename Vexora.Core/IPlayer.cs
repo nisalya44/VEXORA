@@ -16,6 +16,15 @@ public interface IPlayer : IDisposable
     float Rate { set; }
     event Action? Ended;
     event Action? Failed;
+
+    // --- Phase 3C: exact, safe resume ---
+    /// <summary>True only when the file passed to the latest <see cref="Play"/> is the one loaded in the engine and it can be seeked. Always false while an older file is still being replaced.</summary>
+    bool IsSeekable { get; }
+    /// <summary>Seeks to an exact playback time in milliseconds without restarting playback. Returns false when that is not possible right now.</summary>
+    bool SeekToTime(long ms);
+    /// <summary>Raised when the loaded media started playing, its length became known, or its seekability changed (LibVLC thread).</summary>
+    event Action? ReadyChanged;
+
     void Play(string path);
     void TogglePause();
     void Stop();

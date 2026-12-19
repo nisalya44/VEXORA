@@ -12,6 +12,8 @@ public sealed class VlcPlayer : IPlayer
     public event Action? MediaStarted;
     public event Action? TracksChanged;
     public event Action? DevicesChanged;
+    public event Action? ReadyChanged;
+    private IntPtr _expectedMedia;      // native handle of the media passed to the latest Play(); used to ignore stale state of an older file
     private int _lastSpu = -1;
     private string? _path;
     private float? _resume;
@@ -33,6 +35,8 @@ public sealed class VlcPlayer : IPlayer
         Native.ESDeleted += (_, _) => TracksChanged?.Invoke();
         Native.ESSelected += (_, _) => TracksChanged?.Invoke();
         Native.AudioDevice += (_, _) => DevicesChanged?.Invoke();
+        Native.LengthChanged += (_, _) => ReadyChanged?.Invoke();
+        Native.SeekableChanged += (_, _) => ReadyChanged?.Invoke();
     }
 
     public bool IsPlaying => Native.IsPlaying;
@@ -43,11 +47,43 @@ public sealed class VlcPlayer : IPlayer
     public bool Mute { get => Native.Mute; set => Native.Mute = value; }
     public float Rate { set => Native.SetRate(value); }
 
+    /// <summary>
+    /// True when the engine's current media is the one most recently passed to Play() and it can be seeked.
+    /// While a previous file is still being replaced the handles differ, so a resume can never seek the wrong file.
+    /// </summary>
+    public bool IsSeekable
+    {
+        get
+        {
+            try
+            {
+                if (_expectedMedia == IntPtr.Zero) return false;
+                using var current = Native.Media;       // wraps (and releases) its own reference to the same native media
+                return current != null && current.NativeReference == _expectedMedia && Native.IsSeekable;
+            }
+            catch { return false; }
+        }
+    }
+
+    public bool SeekToTime(long ms)
+    {
+        try
+        {
+            if (!IsSeekable) return false;
+            long length = Native.Length;
+            if (length <= 0) return false;
+            Native.Time = Math.Clamp(ms, 0, Math.Max(0, length - 500));    // exact timestamp, never into the last half second
+            return true;
+        }
+        catch { return false; }
+    }
+
     public void Play(string path)
     {
         _path = path;
         using var media = new Media(_vlc, path, FromType.FromPath);
         AddStyleOptions(media);
+        _expectedMedia = media.NativeReference;
         Native.Play(media);
     }
 
@@ -55,6 +91,7 @@ public sealed class VlcPlayer : IPlayer
     private void OnPlaying(object? sender, EventArgs e)
     {
         MediaStarted?.Invoke();
+        ReadyChanged?.Invoke();
         if (_resume is float p)
         {
             _resume = null;
@@ -170,7 +207,7 @@ public sealed class VlcPlayer : IPlayer
 
     public void Dispose()
     {
-        Ended = null; Failed = null; MediaStarted = null; TracksChanged = null; DevicesChanged = null;
+        Ended = null; Failed = null; MediaStarted = null; TracksChanged = null; DevicesChanged = null; ReadyChanged = null;
         Native.Stop(); _eq?.Dispose(); Native.Dispose(); _vlc.Dispose();
     }
 }

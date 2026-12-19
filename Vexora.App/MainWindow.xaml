@@ -83,6 +83,7 @@
     <MenuItem Header="Playlist" Command="{Binding TogglePlaylistCommand}"/>
     <MenuItem Header="Library" Click="ShowLibrary"/>
     <MenuItem Header="Recent History" Click="ShowRecent"/>
+    <MenuItem Header="Continue Watching" Click="ShowContinue"/>
     <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
    </MenuItem>
    <MenuItem Header="_Help"><MenuItem Header="About VEXORA" Click="About"/></MenuItem>
@@ -124,9 +125,9 @@
     </Grid>
    </StackPanel>
   </Border>
-  <Border x:Name="SidePanel" DockPanel.Dock="Right" Width="380" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Visibility="{Binding ShowPlaylist, Converter={StaticResource Vis}}">
-   <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0">
-    <TabItem Header="Playlist"><Grid Margin="12,10,12,0">
+  <Border x:Name="SidePanel" DockPanel.Dock="Right" Width="440" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Visibility="{Binding ShowPlaylist, Converter={StaticResource Vis}}">
+   <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0" SelectionChanged="TabsChanged">
+    <TabItem Header="Playlist" Padding="10,5" FontSize="13"><Grid Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel>
       <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Delete" Click="DeletePlaylist"/>
@@ -158,7 +159,7 @@
       <TextBlock Text="This playlist is empty&#10;Add files, add a folder, or drop media here" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
-    <TabItem Header="Library"><Grid x:Name="LibPanel" Margin="12,10,12,0">
+    <TabItem Header="Library" Padding="10,5" FontSize="13"><Grid x:Name="LibPanel" Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <StackPanel Orientation="Horizontal">
       <Button Style="{StaticResource PillButton}" Margin="0" Content="Add Folder" Click="AddLibraryFolder"/>
@@ -187,7 +188,7 @@
       <TextBlock Text="No media to show" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
-    <TabItem Header="Recent"><Grid x:Name="RecentPanel" Margin="12,10,12,0">
+    <TabItem Header="Recent" Padding="10,5" FontSize="13"><Grid x:Name="RecentPanel" Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel Margin="4,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear History" Click="ClearRecent"/><TextBlock Text="Recently opened" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/></DockPanel>
      <Grid Grid.Row="1">
@@ -201,7 +202,7 @@
       <TextBlock Text="Nothing opened yet" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Recent.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
-    <TabItem Header="Queue"><Grid Margin="12,10,12,0">
+    <TabItem Header="Queue" Padding="10,5" FontSize="13"><Grid Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel Margin="4,0,0,8"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move up" Click="QueueMove" Tag="-1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70E;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Move down" Click="QueueMove" Tag="1"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70D;"/></Button><Button Style="{StaticResource IconButton}" Width="30" ToolTip="Remove from queue" Click="QueueRemove"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button><Button Style="{StaticResource PillButton}" Content="Clear" Click="QueueClear"/></StackPanel><TextBlock Text="Up next" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/></DockPanel>
      <Grid Grid.Row="1">
@@ -209,7 +210,7 @@
       <TextBlock Text="Queue is empty&#10;Right-click a track and choose Add to Queue" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Queue.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
-    <TabItem x:Name="BookmarksTab" Header="Bookmarks"><Grid x:Name="BookmarkPanel" Margin="12,10,12,0">
+    <TabItem x:Name="BookmarksTab" Header="Bookmarks" Padding="10,5" FontSize="13"><Grid x:Name="BookmarkPanel" Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel Margin="4,0,0,0">
       <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear all" Click="ClearBookmarks" ToolTip="Delete every bookmark of this media" IsEnabled="{Binding HasItems}"/>
@@ -245,6 +246,43 @@
           <Button Style="{StaticResource IconButton}" Width="28" ToolTip="Delete bookmark" Click="BookmarkDelete"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button>
          </StackPanel>
         </Grid>
+       </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="{Binding EmptyText}" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20,0" IsHitTestVisible="False">
+       <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasItems}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+      </TextBlock>
+     </Grid>
+    </Grid></TabItem>
+    <TabItem x:Name="ContinueTab" Header="Continue" Padding="10,5" FontSize="13" ToolTip="Continue Watching" AutomationProperties.Name="Continue Watching"><Grid x:Name="ContinuePanel" Margin="12,10,12,0">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel Margin="4,0,0,8">
+      <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Clear all" Click="ClearContinue" ToolTip="Forget every saved position. Media files, bookmarks, playlists and history are kept." IsEnabled="{Binding HasAnyRecords}" VerticalAlignment="Center"/>
+      <StackPanel><TextBlock Text="Continue Watching" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/><TextBlock Text="{Binding CountText}" FontSize="12" Foreground="{DynamicResource Muted}"/></StackPanel>
+     </DockPanel>
+     <Grid Grid.Row="1">
+      <ListBox x:Name="ContinueList" ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="ContinueDouble" KeyDown="ContinueKey" PreviewMouseRightButtonDown="SelectOnRightClick" AutomationProperties.Name="Continue Watching list">
+       <ListBox.ContextMenu><ContextMenu><MenuItem Header="Resume" Tag="resume" Click="ContinueCtx"/><MenuItem Header="Start Over" Tag="startover" Click="ContinueCtx"/><Separator/><MenuItem Header="Remove Resume Position" Tag="remove" Click="ContinueCtx"/><MenuItem Header="Mark as Finished" Tag="finish" Click="ContinueCtx"/></ContextMenu></ListBox.ContextMenu>
+       <ListBox.ItemTemplate><DataTemplate>
+        <StackPanel ToolTip="{Binding Path}">
+         <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding AvailabilityText}" FontSize="11" Foreground="#E0A030" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasStatus, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
+         </DockPanel>
+         <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+         <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress, Mode=OneWay}" Height="4" Margin="0,6,0,4" Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0" AutomationProperties.Name="Progress"/>
+         <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+           <Button Style="{StaticResource IconButton}" Width="28" ToolTip="Resume" AutomationProperties.Name="Resume" Click="CwResume"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE768;"/></Button>
+           <Button Style="{StaticResource IconButton}" Width="28" ToolTip="Start over" AutomationProperties.Name="Start over" Click="CwStartOver"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;"/></Button>
+           <Button Style="{StaticResource IconButton}" Width="28" ToolTip="Mark as finished" AutomationProperties.Name="Mark as finished" Click="CwFinish"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE73E;"/></Button>
+           <Button Style="{StaticResource IconButton}" Width="28" ToolTip="Remove resume position (the file is kept)" AutomationProperties.Name="Remove resume position" Click="CwRemove"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"/></Button>
+          </StackPanel>
+          <StackPanel VerticalAlignment="Center">
+           <TextBlock Text="{Binding Detail}" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource AccentHi}"/>
+           <TextBlock Text="{Binding LastWatchedText}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+         </DockPanel>
+        </StackPanel>
        </DataTemplate></ListBox.ItemTemplate>
       </ListBox>
       <TextBlock Text="{Binding EmptyText}" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20,0" IsHitTestVisible="False">

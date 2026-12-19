@@ -168,7 +168,15 @@ public partial class PreferencesViewModel : ObservableObject, IDisposable
     }
     public bool AutoplayNext { get => P.AutoplayNext; set => Put(P.AutoplayNext, value, v => P.AutoplayNext = v, "Playback"); }
     public bool AutoPlayOnOpen { get => P.AutoPlayOnOpen; set => Put(P.AutoPlayOnOpen, value, v => P.AutoPlayOnOpen = v, "Playback"); }
-    public int ResumeMode { get => P.ResumeMode; set => Put(P.ResumeMode, value, v => P.ResumeMode = v, "Playback"); }
+    public int ResumeMode { get => P.ResumeMode; set { Put(P.ResumeMode, value, v => P.ResumeMode = v, "Playback"); OnPropertyChanged(nameof(ResumeModeHelp)); } }
+    public string ResumeModeHelp => P.ResumeMode switch
+    {
+        PlaybackSettings.ResumeAsk => "Ask: a dialog offers Resume, Start over or Cancel when you open a file you stopped part-way through.",
+        PlaybackSettings.ResumeAlways => "Always: opening such a file continues from where you stopped, with no question. A file that has changed since then is still asked about.",
+        _ => "Never: files always start from the beginning. Positions are still remembered for the Continue Watching tab.",
+    };
+    public int CompletionPercent { get => P.CompletionPercent; set => Put(P.CompletionPercent, value, v => P.CompletionPercent = v, "Playback"); }
+    public bool KeepResumeOnStop { get => P.KeepResumeOnStop; set => Put(P.KeepResumeOnStop, value, v => P.KeepResumeOnStop = v, "Playback"); }
     public int SeekForward { get => P.SeekForwardSeconds; set => Put(P.SeekForwardSeconds, value, v => P.SeekForwardSeconds = v, "Playback"); }
     public int SeekBackward { get => P.SeekBackwardSeconds; set => Put(P.SeekBackwardSeconds, value, v => P.SeekBackwardSeconds = v, "Playback"); }
 
