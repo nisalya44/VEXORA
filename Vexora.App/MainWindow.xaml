@@ -61,6 +61,7 @@
     <Separator/>
     <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
     <MenuItem Header="Capture Screenshot" Tag="CaptureScreenshot" Click="CaptureScreenshot"/>
+    <MenuItem Header="Screenshot Manager..." Tag="ScreenshotManager" Click="ShowScreenshotManager"/>
     <MenuItem Header="Save Snapshot As..." Click="Snapshot"/>
     <MenuItem Header="Open Screenshot Folder" Click="OpenScreenshotFolder"/>
    </MenuItem>
@@ -120,6 +121,7 @@
       <Button x:Name="SubBtn" Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding MuteCommand}" ToolTip="Mute"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoVolume}"/></Button>
       <Slider Width="96" Maximum="100" Value="{Binding Volume}" VerticalAlignment="Center" Margin="2,0,10,0"/>
+      <Button x:Name="ShotBtn" Style="{StaticResource IconButton}" Click="CaptureScreenshot" ToolTip="Capture screenshot"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoCamera}"/></Button>
       <Button x:Name="BmBtn" Style="{StaticResource IconButton}" Click="AddBookmark" ToolTip="Add bookmark"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoBookmark}"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding TogglePlaylistCommand}" ToolTip="Playlist"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}"/></Button>
       <Button x:Name="FsBtn" Style="{StaticResource IconButton}" Click="Fullscreen" ToolTip="Fullscreen"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>

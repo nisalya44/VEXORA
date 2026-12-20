@@ -1,0 +1,224 @@
+<Window x:Class="Vexora.App.ScreenshotManagerWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:app="clr-namespace:Vexora.App"
+ Title="Screenshots" Width="1180" Height="760" MinWidth="820" MinHeight="520" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop">
+ <Window.Resources>
+  <!-- Pill-shaped filter tabs. Theme brushes only, so light and dark both stay readable. -->
+  <Style x:Key="FilterPill" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/><Setter Property="Margin" Value="0,0,6,0"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="RadioButton">
+     <Border x:Name="Bd" CornerRadius="14" Padding="12,5" Background="{DynamicResource SurfaceHi}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+
+  <!-- Gallery card container: fixed slot, rounded highlight when selected. -->
+  <Style x:Key="CardItem" TargetType="ListBoxItem">
+   <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/>
+   <EventSetter Event="PreviewMouseRightButtonDown" Handler="CardRightClick"/>
+   <EventSetter Event="MouseDoubleClick" Handler="CardDoubleClick"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="ListBoxItem">
+     <Border x:Name="Bd" Margin="6" CornerRadius="10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" SnapsToDevicePixels="True">
+      <ContentPresenter/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceHi}"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Bd" Property="BorderThickness" Value="2"/><Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentDim}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="Field" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="11.5"/><Setter Property="Margin" Value="0,10,0,3"/></Style>
+  <Style x:Key="Value" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontSize" Value="12.5"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+
+  <DataTemplate x:Key="CardTemplate" DataType="{x:Type app:ScreenshotItemViewModel}">
+   <Grid Loaded="CardLoaded" Unloaded="CardUnloaded">
+    <Grid.RowDefinitions><RowDefinition Height="140"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <!-- Thumbnail area: aspect ratio kept (Uniform), never stretched. -->
+    <Border Margin="6,6,6,0" CornerRadius="7" ClipToBounds="True" Background="{DynamicResource Bg}">
+     <Grid>
+      <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding IsMissing, Converter={StaticResource Vis}}">
+       <TextBlock Text="Image unavailable" Foreground="{DynamicResource Muted}" FontSize="12" HorizontalAlignment="Center"/>
+       <TextBlock Text="The file was moved or deleted" Foreground="{DynamicResource Muted}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+      </StackPanel>
+      <TextBlock Text="★" FontSize="16" Foreground="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,8,0" Visibility="{Binding IsFavorite, Converter={StaticResource Vis}}"/>
+     </Grid>
+    </Border>
+    <StackPanel Grid.Row="1" Margin="10,7,10,6">
+     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+     <TextBlock Text="{Binding SourceText}" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+     <Grid Margin="0,3,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Foreground="{DynamicResource Muted}" FontSize="10.5" TextTrimming="CharacterEllipsis"><Run Text="{Binding TimeText, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding DateText, Mode=OneWay}"/></TextBlock>
+      <TextBlock Grid.Column="1" Text="{Binding ResolutionText}" Foreground="{DynamicResource Muted}" FontSize="10.5" Margin="6,0,0,0"/>
+     </Grid>
+    </StackPanel>
+   </Grid>
+  </DataTemplate>
+ </Window.Resources>
+
+ <Grid x:Name="Root">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+  <!-- Header -->
+  <Grid Margin="20,16,20,6">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <StackPanel>
+    <TextBlock Text="Screenshots" FontSize="22" FontWeight="SemiBold"/>
+    <TextBlock Text="{Binding CountText}" Foreground="{DynamicResource Muted}" FontSize="12.5" Margin="0,2,0,0"/>
+    <TextBlock Text="{Binding Status}" Foreground="{DynamicResource AccentHi}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+   </StackPanel>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+    <Button Style="{StaticResource PillButton}" Content="Import images..." Click="ImportClick" ToolTip="Add existing pictures to this gallery (you can also drop files here)"/>
+    <Button Style="{StaticResource PillButton}" Content="Screenshot folder..." Click="ChooseFolderClick" ToolTip="Choose where new screenshots are saved"/>
+    <Button Style="{StaticResource PillButton}" Content="Open folder" Click="OpenFolderClick"/>
+    <Button Style="{StaticResource PillButton}" Content="Clear catalogue..." Click="ClearCatalogueClick" ToolTip="Forget all entries. Picture files are not deleted."/>
+   </StackPanel>
+  </Grid>
+
+  <!-- Search, filters, sort -->
+  <Grid Grid.Row="1" Margin="20,6,20,10">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Grid>
+    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Padding="10,6" VerticalContentAlignment="Center" ToolTip="Search titles, source videos, notes and tags"/>
+    <TextBlock Text="Search screenshots..." IsHitTestVisible="False" Foreground="{DynamicResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center">
+     <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+    </TextBlock>
+   </Grid>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+    <RadioButton Style="{StaticResource FilterPill}" Content="All" Tag="All" IsChecked="True" Checked="FilterChecked"/>
+    <RadioButton Style="{StaticResource FilterPill}" Content="Current media" Tag="CurrentMedia" Checked="FilterChecked"/>
+    <RadioButton Style="{StaticResource FilterPill}" Content="Recent" Tag="Recent" Checked="FilterChecked"/>
+    <RadioButton Style="{StaticResource FilterPill}" Content="Favorites" Tag="Favorites" Checked="FilterChecked"/>
+    <RadioButton Style="{StaticResource FilterPill}" Content="Missing files" Tag="Missing" Checked="FilterChecked"/>
+   </StackPanel>
+   <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+    <TextBlock Text="Sort" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+    <ComboBox SelectedIndex="{Binding SortIndex}" MinWidth="150">
+     <ComboBoxItem Content="Newest first"/><ComboBoxItem Content="Oldest first"/><ComboBoxItem Content="Alphabetical"/><ComboBoxItem Content="Largest image first"/>
+    </ComboBox>
+   </StackPanel>
+  </Grid>
+
+  <!-- Gallery and details -->
+  <Grid Grid.Row="2" Margin="14,0,14,14">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="330"/></Grid.ColumnDefinitions>
+
+   <Grid>
+    <ListBox x:Name="Gallery" SelectionMode="Extended" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource CardItem}" ItemTemplate="{StaticResource CardTemplate}"
+             SelectionChanged="GallerySelectionChanged" KeyDown="GalleryKeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+             ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" HorizontalContentAlignment="Stretch">
+     <ListBox.ItemsPanel><ItemsPanelTemplate><app:VirtualizingWrapPanel ItemWidth="210" ItemHeight="236"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+     <ListBox.ContextMenu>
+      <ContextMenu Opened="MenuOpened">
+       <MenuItem Tag="single" Header="Open in viewer" Click="ViewerClick" FontWeight="SemiBold"/>
+       <MenuItem Tag="single" Header="Open with default app" Click="OpenExternalClick"/>
+       <MenuItem Tag="single" Header="Show in File Explorer" Click="RevealClick"/>
+       <Separator/>
+       <MenuItem Tag="single" Header="Copy image" Click="CopyImageClick"/>
+       <MenuItem Tag="single" Header="Copy path" Click="CopyPathClick"/>
+       <MenuItem Tag="single" Header="Save a copy as..." Click="SaveAsClick"/>
+       <Separator/>
+       <MenuItem Tag="single" x:Name="MenuOpenSource" Header="Open source media" Click="OpenSourceClick"/>
+       <MenuItem Tag="single" x:Name="MenuOpenSourceAt" Header="Open source at screenshot time" Click="OpenSourceAtClick"/>
+       <Separator/>
+       <MenuItem Header="Mark as favorite" Click="FavoriteMenuClick"/>
+       <MenuItem Header="Remove from catalogue" Click="RemoveClick"/>
+       <MenuItem Header="Delete picture file..." Click="DeleteClick"/>
+      </ContextMenu>
+     </ListBox.ContextMenu>
+    </ListBox>
+
+    <!-- Loading and empty states -->
+    <TextBlock Text="Loading screenshots..." Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"
+               Visibility="{Binding IsLoading, Converter={StaticResource Vis}}"/>
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" IsHitTestVisible="False">
+     <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsEmpty}" Value="True"/><Condition Binding="{Binding IsLoading}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></StackPanel.Style>
+     <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center"/>
+     <TextBlock Text="{Binding EmptyHint}" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+    </StackPanel>
+
+    <!-- Bulk actions: shown when several screenshots are selected -->
+    <Border x:Name="BulkBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Padding="14,8" CornerRadius="12" Background="{DynamicResource SurfaceHi}" BorderBrush="{DynamicResource Accent}" BorderThickness="1"
+            Visibility="{Binding HasMany, Converter={StaticResource Vis}}">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0"/>
+      <Button Style="{StaticResource PillButton}" Content="Export..." Click="ExportSelectedClick"/>
+      <Button Style="{StaticResource PillButton}" Content="Favorite" Click="FavoriteMenuClick"/>
+      <Button Style="{StaticResource PillButton}" Content="Remove from catalogue" Click="RemoveClick"/>
+      <Button Style="{StaticResource PillButton}" Content="Delete files..." Click="DeleteClick"/>
+     </StackPanel>
+    </Border>
+   </Grid>
+
+
+   <!-- Details panel -->
+   <Border Grid.Column="1" Style="{StaticResource Card}" Margin="8,0,0,0" Padding="0">
+    <Grid>
+     <TextBlock Text="Select a screenshot to see its details" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="24"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers><DataTrigger Binding="{Binding HasSelection}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+     <TextBlock Text="Several screenshots selected. Use the bar below the gallery, or the right-click menu." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="24"
+                Visibility="{Binding HasMany, Converter={StaticResource Vis}}"/>
+
+     <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding HasSingle, Converter={StaticResource Vis}}">
+      <StackPanel Margin="16,16,16,16">
+       <Border CornerRadius="8" Background="{DynamicResource Bg}" Height="190" ClipToBounds="True">
+        <Grid>
+         <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Cursor="Hand" MouseLeftButtonUp="PreviewClick" ToolTip="Open in the viewer"/>
+         <TextBlock Text="Image unavailable" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding DetailMissing, Converter={StaticResource Vis}}"/>
+        </Grid>
+       </Border>
+       <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+        <Button Style="{StaticResource PillButton}" Content="Open viewer" Click="ViewerClick" Margin="0"/>
+        <Button Style="{StaticResource PillButton}" Content="Copy image" Click="CopyImageClick"/>
+        <Button Style="{StaticResource PillButton}" Content="Explorer" Click="RevealClick"/>
+       </StackPanel>
+
+       <TextBlock Text="Name" Style="{StaticResource Field}"/>
+       <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" LostFocus="EditLostFocus"/>
+       <CheckBox Content="Favorite" IsChecked="{Binding EditFavorite, Mode=TwoWay}" Margin="0,10,0,0" Click="FavoriteToggleClick"/>
+       <TextBlock Text="Tags (separated by commas)" Style="{StaticResource Field}"/>
+       <TextBox Text="{Binding EditTags, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" LostFocus="EditLostFocus"/>
+       <TextBlock Text="Notes" Style="{StaticResource Field}"/>
+       <TextBox Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140" VerticalScrollBarVisibility="Auto" Padding="8,5" LostFocus="EditLostFocus"/>
+
+       <TextBlock Text="Source video" Style="{StaticResource Field}"/>
+       <TextBlock Text="{Binding DetailSource}" Style="{StaticResource Value}"/>
+       <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding CanOpenSource, Converter={StaticResource Vis}}">
+        <Button Style="{StaticResource PillButton}" Content="Open source" Click="OpenSourceClick" Margin="0"/>
+        <Button Style="{StaticResource PillButton}" Content="Open at this time" Click="OpenSourceAtClick" IsEnabled="{Binding CanOpenSourceAtTime}"/>
+       </StackPanel>
+       <TextBlock Text="Playback time" Style="{StaticResource Field}"/><TextBlock Text="{Binding DetailTime}" Style="{StaticResource Value}"/>
+       <TextBlock Text="Video length" Style="{StaticResource Field}"/><TextBlock Text="{Binding DetailDuration}" Style="{StaticResource Value}"/>
+       <TextBlock Text="Captured" Style="{StaticResource Field}"/><TextBlock Text="{Binding DetailCaptured}" Style="{StaticResource Value}"/>
+       <TextBlock Text="Resolution" Style="{StaticResource Field}"/><TextBlock Text="{Binding DetailResolution}" Style="{StaticResource Value}"/>
+       <TextBlock Text="File size" Style="{StaticResource Field}"/><TextBlock Text="{Binding DetailSize}" Style="{StaticResource Value}"/>
+       <TextBlock Text="Location" Style="{StaticResource Field}"/>
+       <TextBox Text="{Binding DetailPath, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Text}" FontSize="12" Padding="0"/>
+       <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+        <Button Style="{StaticResource PillButton}" Content="Copy path" Click="CopyPathClick" Margin="0"/>
+        <Button Style="{StaticResource PillButton}" Content="Save a copy..." Click="SaveAsClick"/>
+       </StackPanel>
+       <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+        <Button Style="{StaticResource PillButton}" Content="Remove from catalogue" Click="RemoveClick" Margin="0" ToolTip="Forget this entry. The picture file stays on disk."/>
+        <Button Style="{StaticResource PillButton}" Content="Delete file..." Click="DeleteClick" ToolTip="Permanently delete the picture file"/>
+       </StackPanel>
+      </StackPanel>
+     </ScrollViewer>
+    </Grid>
+   </Border>
+  </Grid>
+ </Grid>
+</Window>
