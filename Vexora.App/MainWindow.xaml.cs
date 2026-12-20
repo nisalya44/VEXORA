@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private readonly ChapterManager _chapters;
     private readonly ContinueWatchingManager _cw;
     private readonly ShortcutMap _keys = new();
+    private readonly ScreenshotStore _shotStore = new();
+    private readonly ScreenshotCaptureService _shots;
     private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private MediaInspectionService? _inspect;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
         _video = new VideoManager(_vm, _player, new VlcVideoEffects(_player.Native), settings);
         _bookmarks = new BookmarkManager(_vm, settings);
         _chapters = new ChapterManager(_vm, new VlcChapters(_player.Native));
+        _shots = new ScreenshotCaptureService(_shotStore, ImageInfo.ReadSize);
         DataContext = _vm;
         Overlay.DataContext = _vm;
         BookmarkPanel.DataContext = _bookmarks;
@@ -58,6 +61,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             await _mgr.LoadAsync();
+            await _shotStore.LoadAsync();
             _av.Load();
             _video.Load();
             RestoreSession();
@@ -450,6 +454,34 @@ public partial class MainWindow : Window
         if (d.ShowDialog(this) == true) _vm.Snapshot(d.FileName);
     }
 
+    private bool _capturing;
+    /// <summary>Managed capture: saves a uniquely named PNG in the screenshot folder and registers it. Playback is never touched.</summary>
+    private async void CaptureScreenshot(object? s, RoutedEventArgs? e) => await CaptureScreenshotAsync();
+    private async Task CaptureScreenshotAsync()
+    {
+        if (_capturing) { _vm.Status = "Screenshot already in progress"; return; }
+        _capturing = true;
+        try
+        {
+            var source = new PlayerSnapshotSource(_player, () => _player.Native.VoutCount > 0 || _player.Native.VideoTrackCount > 0);
+            var r = await _shots.CaptureAsync(source, _vm.PlayingPath);
+            _vm.Status = r.Message;
+            if (!r.Success && r.Failure is not (CaptureFailure.NoMedia or CaptureFailure.NoVideo or CaptureFailure.Canceled))
+                MessageBox.Show(DialogOwner, r.Message, "Screenshot", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { _capturing = false; }
+    }
+    private void OpenScreenshotFolder(object s, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = _shotStore.CaptureFolder;
+            Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Exception ex) { MessageBox.Show(DialogOwner, "Could not open the screenshot folder: " + ex.Message, "Screenshot", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
     // ---------------------------------------------------------------- fullscreen and keys
     private void Fullscreen(object s, RoutedEventArgs e) => ToggleFullscreen();
     private WindowState _prevState;
@@ -507,6 +539,7 @@ public partial class MainWindow : Window
         switch (id)
         {
             case "MediaInformation": OpenMediaInformation(); break;
+            case "CaptureScreenshot": _ = CaptureScreenshotAsync(); break;
             case "PlayPause": _vm.PlayPauseCommand.Execute(null); break;
             case "Stop": _vm.StopCommand.Execute(null); break;
             case "Next": _vm.NextCommand.Execute(null); break;

@@ -60,7 +60,9 @@
     <MenuItem Header="Reset Video Settings" Click="ResetVideoSettings"/>
     <Separator/>
     <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
-    <MenuItem Header="Snapshot..." Click="Snapshot"/>
+    <MenuItem Header="Capture Screenshot" Tag="CaptureScreenshot" Click="CaptureScreenshot"/>
+    <MenuItem Header="Save Snapshot As..." Click="Snapshot"/>
+    <MenuItem Header="Open Screenshot Folder" Click="OpenScreenshotFolder"/>
    </MenuItem>
    <MenuItem Header="Subti_tle">
     <MenuItem x:Name="SubTrackMenu" Header="Subtitle Tracks" SubmenuOpened="SubTracksOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
