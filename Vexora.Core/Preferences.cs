@@ -181,6 +181,8 @@ public static class ShortcutActions
         new("MediaInformation", "Media information", "General", "Ctrl+I"),
         // Phase 3E. Added last for the same reason. The manager shortcut arrives with the Screenshot Manager window; Alt combinations are not allowed by ShortcutGesture.
         new("CaptureScreenshot", "Capture screenshot", "Video", "Ctrl+Shift+S"),
+        // Ctrl+Alt+S was the suggestion, but ShortcutGesture rejects Alt combinations on purpose, so the manager uses Ctrl+Shift+G (G for gallery).
+        new("ScreenshotManager", "Open Screenshot Manager", "Video", "Ctrl+Shift+G"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);

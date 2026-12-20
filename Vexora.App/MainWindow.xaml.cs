@@ -26,7 +26,7 @@ public partial class MainWindow : Window
     private readonly ShortcutMap _keys = new();
     private readonly ScreenshotStore _shotStore = new();
     private readonly ScreenshotCaptureService _shots;
-    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private MediaInspectionService? _inspect;
+    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private ScreenshotManagerWindow? _shotWin; private readonly ThumbnailCache _thumbs = new(); private MediaInspectionService? _inspect;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
@@ -54,8 +54,10 @@ public partial class MainWindow : Window
         LibPanel.DataContext = _lib;
         RecentPanel.DataContext = _lib;
         _vm.Opened += _lib.Record;
+        _vm.Opened += _ => _shotWin?.CurrentMediaChanged();           // keeps the "Current media" view in step with what plays
         _vm.ConfirmResume = AskResume;
         RebuildShortcuts();
+        StartShotButtonWatch();
         ApplyScale();
         settings.Changed += OnSettingsChanged;
         Loaded += async (_, _) =>
@@ -79,6 +81,7 @@ public partial class MainWindow : Window
         {
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
+            _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
             CaptureSession();
         };
         Closed += (_, _) =>
@@ -206,6 +209,7 @@ public partial class MainWindow : Window
         BmBtn.ToolTip = Hint("Add bookmark", "AddBookmark");
         SubBtn.ToolTip = Hint("Subtitles on / off", "ToggleSubtitles");
         FsBtn.ToolTip = Hint("Fullscreen", "Fullscreen");
+        ShotBtn.ToolTip = Hint("Capture screenshot", "CaptureScreenshot");
     }
 
     private void SetHints(ItemCollection items)
@@ -454,6 +458,17 @@ public partial class MainWindow : Window
         if (d.ShowDialog(this) == true) _vm.Snapshot(d.FileName);
     }
 
+    private bool HasVideoOutput() { try { return _player.Native.VoutCount > 0 || _player.Native.VideoTrackCount > 0; } catch { return false; } }
+
+    // The camera button is only enabled while there is video to capture. One cheap check per second; never blocks the playback controls.
+    private readonly DispatcherTimer _shotBtnTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private void StartShotButtonWatch()
+    {
+        _shotBtnTimer.Tick += (_, _) => ShotBtn.IsEnabled = HasVideoOutput();
+        _shotBtnTimer.Start();
+        ShotBtn.IsEnabled = false;
+    }
+
     private bool _capturing;
     /// <summary>Managed capture: saves a uniquely named PNG in the screenshot folder and registers it. Playback is never touched.</summary>
     private async void CaptureScreenshot(object? s, RoutedEventArgs? e) => await CaptureScreenshotAsync();
@@ -463,7 +478,7 @@ public partial class MainWindow : Window
         _capturing = true;
         try
         {
-            var source = new PlayerSnapshotSource(_player, () => _player.Native.VoutCount > 0 || _player.Native.VideoTrackCount > 0);
+            var source = new PlayerSnapshotSource(_player, HasVideoOutput);
             var r = await _shots.CaptureAsync(source, _vm.PlayingPath);
             _vm.Status = r.Message;
             if (!r.Success && r.Failure is not (CaptureFailure.NoMedia or CaptureFailure.NoVideo or CaptureFailure.Canceled))
@@ -471,6 +486,29 @@ public partial class MainWindow : Window
         }
         finally { _capturing = false; }
     }
+    /// <summary>Opens (or brings forward) the Screenshot Manager. Opening it changes nothing about playback.</summary>
+    private void ShowScreenshotManager(object? s, RoutedEventArgs? e)
+    {
+        if (_shotWin == null)
+        {
+            var vm = new ScreenshotManagerViewModel(_shotStore, _thumbs, () => _vm.PlayingPath);
+            _shotWin = new ScreenshotManagerWindow(vm, _settings.Current.Appearance.SmoothTransitions, OpenScreenshotSource) { Owner = this };
+            _shotWin.Closed += (_, _) => { _shotWin = null; _thumbs.Clear(); };
+            _shotWin.Show();
+        }
+        else if (_shotWin.WindowState == WindowState.Minimized) _shotWin.WindowState = WindowState.Normal;
+        _shotWin.Activate();
+    }
+
+    /// <summary>"Open source media" / "Open source at screenshot time" from the manager. Uses the normal open path, so resume rules and bookmarks stay untouched.</summary>
+    private void OpenScreenshotSource(ScreenshotRecord rec, bool atTime)
+    {
+        var src = rec.SourcePath;
+        if (string.IsNullOrWhiteSpace(src) || !File.Exists(src)) { _vm.Status = "The source video is not available"; return; }
+        if (atTime && rec.TimestampMs is { } ms) _vm.OpenPathAt(src, ms);
+        else _vm.OpenPath(src, ResumeIntent.Policy);                      // the usual resume question / behaviour from Preferences
+    }
+
     private void OpenScreenshotFolder(object s, RoutedEventArgs e)
     {
         try
@@ -540,6 +578,7 @@ public partial class MainWindow : Window
         {
             case "MediaInformation": OpenMediaInformation(); break;
             case "CaptureScreenshot": _ = CaptureScreenshotAsync(); break;
+            case "ScreenshotManager": ShowScreenshotManager(null, null); break;
             case "PlayPause": _vm.PlayPauseCommand.Execute(null); break;
             case "Stop": _vm.StopCommand.Execute(null); break;
             case "Next": _vm.NextCommand.Execute(null); break;

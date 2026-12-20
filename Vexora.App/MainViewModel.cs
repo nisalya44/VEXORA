@@ -82,6 +82,20 @@ public partial class MainViewModel : ObservableObject
         Begin(i, plan);
     }
 
+    /// <summary>
+    /// Opens a video and jumps to <paramref name="ms"/> (used by "Open source at screenshot time"). Never asks about resuming and writes no resume,
+    /// bookmark or history record of its own. If that video is already playing it only seeks, so playback is not restarted.
+    /// </summary>
+    public bool OpenPathAt(string path, long ms)
+    {
+        if (!File.Exists(path)) { Status = "File not found: " + Path.GetFileName(path); return false; }
+        if (IsPlayingPath(path) && HasLoadedMedia) return SeekToMs(ms);
+        OpenPath(path, ResumeIntent.None);
+        if (!IsPlayingPath(path)) return false;
+        _pendingSeekMs = Math.Max(0, ms);                                   // applied as soon as LibVLC can seek
+        return true;
+    }
+
     [ObservableProperty] private MediaItem? selected;
     [ObservableProperty] private string status = "Ready";
     [ObservableProperty] private bool showPlaylist;

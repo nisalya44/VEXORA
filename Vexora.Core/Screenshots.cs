@@ -26,6 +26,14 @@ public sealed class ScreenshotRecord
     public bool Imported { get; set; }
 
     public string DisplayName => !string.IsNullOrWhiteSpace(Title) ? Title! : System.IO.Path.GetFileNameWithoutExtension(ImagePath);
+
+    /// <summary>An independent copy, so the UI can hold a record without racing the store's own list.</summary>
+    public ScreenshotRecord Clone()
+    {
+        var c = (ScreenshotRecord)MemberwiseClone();
+        c.Tags = new List<string>(Tags ?? new());
+        return c;
+    }
 }
 
 /// <summary>The whole screenshots.json document.</summary>
@@ -49,18 +57,7 @@ public sealed class ScreenshotCatalog
             if (r.ImagePath.IndexOf('\0') >= 0) continue;
             if (!paths.Add(ScreenshotPaths.Normalize(r.ImagePath))) continue;           // the same image is never listed twice
             if (string.IsNullOrWhiteSpace(r.Id) || !ids.Add(r.Id)) { r.Id = Guid.NewGuid().ToString("N"); ids.Add(r.Id); }
-            r.Width = Math.Max(0, r.Width);
-            r.Height = Math.Max(0, r.Height);
-            r.FileSize = Math.Max(0, r.FileSize);
-            if (r.TimestampMs is < 0) r.TimestampMs = null;
-            if (r.DurationMs is <= 0) r.DurationMs = null;
-            r.Title = Trim(r.Title, 200);
-            r.Notes = Trim(r.Notes, 4000);
-            r.SourceTitle = Trim(r.SourceTitle, 300);
-            r.SourcePath = string.IsNullOrWhiteSpace(r.SourcePath) ? null : r.SourcePath;
-            r.Tags = CleanTags(r.Tags);
-            if (r.CapturedUtc == default) r.CapturedUtc = DateTime.UtcNow;
-            else if (r.CapturedUtc.Kind != DateTimeKind.Utc) r.CapturedUtc = r.CapturedUtc.ToUniversalTime();
+            CleanFields(r);
             clean.Add(r);
             if (clean.Count >= MaxItems) break;
         }
@@ -68,6 +65,23 @@ public sealed class ScreenshotCatalog
         if (string.IsNullOrWhiteSpace(CaptureFolder) || CaptureFolder.IndexOf('\0') >= 0) CaptureFolder = null;
         if (Version < 1) Version = 1;
         return this;
+    }
+
+    /// <summary>Clamps and trims one record's fields. Used when a catalogue is loaded and again after every metadata edit.</summary>
+    public static void CleanFields(ScreenshotRecord r)
+    {
+        r.Width = Math.Max(0, r.Width);
+        r.Height = Math.Max(0, r.Height);
+        r.FileSize = Math.Max(0, r.FileSize);
+        if (r.TimestampMs is < 0) r.TimestampMs = null;
+        if (r.DurationMs is <= 0) r.DurationMs = null;
+        r.Title = Trim(r.Title, 200);
+        r.Notes = Trim(r.Notes, 4000);
+        r.SourceTitle = Trim(r.SourceTitle, 300);
+        r.SourcePath = string.IsNullOrWhiteSpace(r.SourcePath) ? null : r.SourcePath;
+        r.Tags = CleanTags(r.Tags);
+        if (r.CapturedUtc == default) r.CapturedUtc = DateTime.UtcNow;
+        else if (r.CapturedUtc.Kind != DateTimeKind.Utc) r.CapturedUtc = r.CapturedUtc.ToUniversalTime();
     }
 
     private static string? Trim(string? s, int max)
