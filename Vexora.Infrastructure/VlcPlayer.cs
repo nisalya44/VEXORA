@@ -26,7 +26,7 @@ public sealed class VlcPlayer : IPlayer
     public VlcPlayer()
     {
         LibVLCSharp.Shared.Core.Initialize();
-        _vlc = new LibVLC();
+        _vlc = new LibVLC("--no-snapshot-preview", "--no-osd");
         Native = new MediaPlayer(_vlc) { EnableKeyInput = false, EnableMouseInput = false };
         Native.EndReached += (_, _) => Ended?.Invoke();
         Native.EncounteredError += (_, _) => Failed?.Invoke();
