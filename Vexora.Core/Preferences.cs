@@ -179,6 +179,8 @@ public static class ShortcutActions
         // Phase 3D. Added last on purpose: if an older settings.json already uses Ctrl+I for another action, that binding wins and this one
         // simply starts unassigned (ShortcutSettings.Sanitize never lets two actions share a key), so no saved shortcut is ever taken over.
         new("MediaInformation", "Media information", "General", "Ctrl+I"),
+        // Phase 3E. Added last for the same reason. The manager shortcut arrives with the Screenshot Manager window; Alt combinations are not allowed by ShortcutGesture.
+        new("CaptureScreenshot", "Capture screenshot", "Video", "Ctrl+Shift+S"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);
