@@ -50,6 +50,8 @@ public sealed class VlcPlayer : IPlayer
     /// </summary>
     public IMediaInspector CreateMediaInspector() => new VlcMediaInspector(_vlc);
 
+    public IRecordingEngine CreateRecordingEngine() => new VlcRecordingEngine(_vlc);
+
     public bool IsPlaying => Native.IsPlaying;
     public long Time => Math.Max(0, Native.Time);
     public long Length => Math.Max(0, Native.Length);
