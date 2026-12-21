@@ -21,6 +21,7 @@ public sealed class EpgContext
     public EpgStore Store { get; }
     public IptvStore Iptv { get; }
     public ReminderService? Reminders { get; set; }
+    public RecordingSchedules? Recordings { get; set; }
     public event Action? Changed;
     public void Invalidate() { _snapshot = null; Changed?.Invoke(); }
 

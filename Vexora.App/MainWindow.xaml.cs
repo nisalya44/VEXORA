@@ -76,7 +76,7 @@ public partial class MainWindow : Window
             SyncStartup(interactive: false);
             await _lib.LoadAsync();
         };
-        Loaded += (_, _) => StartReminders();
+        Loaded += (_, _) => { StartReminders(); Epg.Recordings ??= new RecordingSchedules(_settings.DataDirectory, Epg, Recorder); };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
         // The video lives in its own overlay window. Without this the first click on the video leaves keyboard focus in a window
@@ -93,6 +93,9 @@ public partial class MainWindow : Window
         {
             if (_recorder?.Busy == true && MessageBox.Show(this, "A recording is running. Stop it and close VEXORA?", "VEXORA",
                     MessageBoxButton.YesNo) != MessageBoxResult.Yes) { e.Cancel = true; return; }
+            else if (_recorder?.Busy != true && _epg?.Recordings?.Upcoming > 0 && MessageBox.Show(this,
+                    "You have scheduled recordings. They will not record while VEXORA is closed. Close anyway?", "VEXORA",
+                    MessageBoxButton.YesNo) != MessageBoxResult.Yes) { e.Cancel = true; return; }
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
@@ -106,6 +109,7 @@ public partial class MainWindow : Window
             _settings.Changed -= OnSettingsChanged;
             _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown(); _lib.FlushCache();
             _settings.Flush();                    // one last, serialised write of everything
+            _epg?.Recordings?.Dispose();
             _recorder?.Dispose();                 // before the shared LibVLC goes away
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };

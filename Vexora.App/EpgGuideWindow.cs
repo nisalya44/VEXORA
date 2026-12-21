@@ -63,6 +63,13 @@ public sealed class EpgGuideWindow : Window
         Add(bar, "Mapping…", () => ShowMapping(null));
         _reminders = epg.Reminders;
         if (_reminders != null) Add(bar, "Reminders…", _reminders.Actions.ShowCenter);
+        if (epg.Recordings is { } rec)
+        {
+            Add(bar, "Scheduled Recordings…", () => rec.ShowList(this));
+            void Refresh() { if (_shownDetails is { } d && _details.Children.Count > 0) Show(d.Row, d.Programme); }
+            rec.Scheduler.Changed += Refresh;
+            Closed += (_, _) => rec.Scheduler.Changed -= Refresh;
+        }
 
         var guide = new DockPanel();
         DockPanel.SetDock(_scroll, Dock.Right); guide.Children.Add(_scroll); guide.Children.Add(_grid);
@@ -265,6 +272,8 @@ public sealed class EpgGuideWindow : Window
         Add(_details, "Channel details", () => Info(row));
         if (p != null && Ref(row, p) is { } item)
             foreach (var (label, action) in ReminderCommands(item)) Add(_details, label, action);
+        if (p != null && Ref(row, p) is { } target)
+            foreach (var (label, action) in RecordingCommands(target)) Add(_details, label, action);
     }
 
     private ProgrammeRef? Ref(GuideRow row, EpgProgramme p) => row.Key is not { } k ? null
@@ -282,11 +291,21 @@ public sealed class EpgGuideWindow : Window
         if (reminder != null) yield return ("View Reminder", service.Actions.ShowCenter);
     }
 
+    /// <summary>A programme with no end time still offers the action, so the reason it cannot be recorded is explained.</summary>
+    private IEnumerable<(string Label, Action Run)> RecordingCommands(ProgrammeRef p)
+    {
+        if (_epg.Recordings is not { } recordings) yield break;
+        if (recordings.Scheduler.Find(p.SourceId, p.XmlTvId, p.StartUtc) is { } planned)
+            yield return ("Cancel Recording", async () => await recordings.Scheduler.CancelAsync(planned.Id));
+        else if (p.StopUtc == null || p.StopUtc > DateTime.UtcNow)
+            yield return ("⏺ Schedule Recording", () => recordings.Schedule(this, p));
+    }
+
     private ContextMenu ProgrammeMenu(GuideRow row, EpgProgramme p)
     {
         var menu = new ContextMenu();
         if (Ref(row, p) is { } item)
-            foreach (var (label, action) in ReminderCommands(item))
+            foreach (var (label, action) in ReminderCommands(item).Concat(RecordingCommands(item)))
             {
                 var m = new MenuItem { Header = label };
                 m.Click += (_, _) => action(); menu.Items.Add(m);
