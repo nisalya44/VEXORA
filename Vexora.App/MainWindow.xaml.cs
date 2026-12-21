@@ -50,8 +50,11 @@ public partial class MainWindow : Window
         _cw = new ContinueWatchingManager(_vm, settings);
         ContinuePanel.DataContext = _cw;
         WireTimeline();
-        _lib = new LibraryViewModel(store, new MediaScanner(), settings);
+        _lib = new LibraryViewModel(store, new MediaScanner(), settings, () => _inspect ??= new MediaInspectionService(_player.CreateMediaInspector()));
         LibPanel.DataContext = _lib;
+        _lib.ViewUpdating += LibViewUpdating;
+        _lib.ViewUpdated += LibViewUpdated;
+        _lib.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryViewModel.ViewMode)) Dispatcher.BeginInvoke(new Action(RestoreLibSelection), DispatcherPriority.Loaded); };
         RecentPanel.DataContext = _lib;
         _vm.Opened += _lib.Record;
         _vm.Opened += _ => _shotWin?.CurrentMediaChanged();           // keeps the "Current media" view in step with what plays
@@ -87,7 +90,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _settings.Changed -= OnSettingsChanged;
-            _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown();
+            _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown(); _lib.FlushCache();
             _settings.Flush();                    // one last, serialised write of everything
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };
@@ -296,7 +299,167 @@ public partial class MainWindow : Window
         int i = _vm.Playlist.ToList().FindIndex(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
         if (i >= 0) _vm.Start(i, resume: true); else _vm.Add(new[] { path });
     }
-    private void LibPlay(object s, MouseButtonEventArgs e) { if (((ListBox)s).SelectedItem is LibraryItem i) PlayPath(i.Path); }
+    private void LibPlay(object s, MouseButtonEventArgs e)
+    {
+        var lb = (ListBox)s;
+        if (ItemAt(lb, e.OriginalSource)?.Content is LibraryEntry { Row: { } r }) PlayPath(r.Path);   // only a double-click on an item plays
+    }
+
+    // ---------------------------------------------------------------- library (Phase 4A)
+    private ListBox ActiveLibList => _lib.ViewMode == 1 ? LibGrid : LibList;
+    private HashSet<string> _libKeep = new(StringComparer.OrdinalIgnoreCase);
+    private double _libScroll;
+    private bool _libRestoring;
+
+    private List<LibraryRow> SelectedLibRows() => ActiveLibList.SelectedItems.OfType<LibraryEntry>().Where(e => e.Row != null).Select(e => e.Row!).ToList();
+
+    private void LibSelectionChanged(object s, SelectionChangedEventArgs e)
+    {
+        if (_libRestoring || !ReferenceEquals(s, ActiveLibList)) return;
+        var rows = SelectedLibRows();
+        _libKeep = rows.Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _lib.SetSelection(rows);
+    }
+
+    private static ScrollViewer? FindScroll(DependencyObject d)
+    {
+        if (d is ScrollViewer sv) return sv;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (FindScroll(VisualTreeHelper.GetChild(d, i)) is { } r) return r;
+        return null;
+    }
+
+    private void LibViewUpdating() { _libScroll = FindScroll(ActiveLibList)?.VerticalOffset ?? 0; _libRestoring = true; }
+    private void LibViewUpdated()
+    {
+        // The lists were just replaced: put the selection and scroll position back so edits and rescans never make the list jump.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            RestoreLibSelection();
+            FindScroll(ActiveLibList)?.ScrollToVerticalOffset(_libScroll);
+        }), DispatcherPriority.Loaded);
+    }
+
+    private void RestoreLibSelection()
+    {
+        var lb = ActiveLibList;
+        _libRestoring = true;
+        try
+        {
+            lb.UnselectAll();
+            if (_libKeep.Count > 0)
+                foreach (var en in lb.Items.OfType<LibraryEntry>())
+                    if (en.Row != null && _libKeep.Contains(en.Row.Path)) lb.SelectedItems.Add(en);
+        }
+        finally { _libRestoring = false; }
+        _lib.SetSelection(SelectedLibRows());
+    }
+
+    private void LibKeyDown(object s, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        if (SelectedLibRows().FirstOrDefault() is { } r) { PlayPath(r.Path); e.Handled = true; }
+    }
+
+    private void SetLibList(object s, RoutedEventArgs e) => _lib.ViewMode = 0;
+    private void SetLibGrid(object s, RoutedEventArgs e) => _lib.ViewMode = 1;
+    private void ToggleLibDetails(object s, RoutedEventArgs e) => _lib.ShowDetails = !_lib.ShowDetails;
+
+    private void LibMore(object s, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (UIElement)s, Placement = PlacementMode.Bottom };
+        var restore = new MenuItem { Header = _lib.RemovedCount > 0 ? $"Restore removed items ({_lib.RemovedCount:N0})" : "Restore removed items", IsEnabled = _lib.RemovedCount > 0 };
+        restore.Click += (_, _) => _ = _lib.RestoreRemovedAsync();
+        var missing = new MenuItem { Header = _lib.MissingCount > 0 ? $"Remove missing files from library ({_lib.MissingCount:N0})" : "Remove missing files from library", IsEnabled = _lib.MissingCount > 0 };
+        missing.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this, $"Remove {_lib.MissingCount:N0} missing file(s) from the library?\nNothing is deleted. Favorites and tags are kept, and you can restore them from this menu.", "Remove missing files", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                _ = _lib.RemoveMissingAsync();
+        };
+        menu.Items.Add(restore); menu.Items.Add(missing);
+        menu.IsOpen = true;
+    }
+
+    private void LibMenuOpened(object s, RoutedEventArgs e)
+    {
+        var menu = (ContextMenu)s;
+        var rows = SelectedLibRows();
+        bool any = rows.Count > 0, one = rows.Count == 1;
+        foreach (var mi in menu.Items.OfType<MenuItem>())
+        {
+            mi.IsEnabled = any;
+            switch (mi.Tag as string)
+            {
+                case "lib|fav": mi.Header = any && rows.All(r => r.Favorite) ? "Remove from Favorites" : "Add to Favorites"; break;
+                case "lib|tags": mi.Header = one ? "Edit Tags..." : "Add Tags to Selection..."; break;
+                case "lib|title": case "lib|details": case "lib|info": case "lib|reveal": mi.IsEnabled = one; break;
+                case "lib|resettitle": mi.IsEnabled = one && rows[0].TitleOverride != null; break;
+            }
+        }
+    }
+
+    /// <summary>A small text dialog that, unlike Prompt, accepts an empty answer (null means cancelled).</summary>
+    private string? AskText(string title, string label, string initial)
+    {
+        var box = new TextBox { Text = initial, Margin = new Thickness(0, 6, 0, 12), MinWidth = 320 };
+        var ok = new Button { Content = "OK", IsDefault = true, Width = 70, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Width = 70 };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        row.Children.Add(ok); row.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MaxWidth = 360 });
+        panel.Children.Add(box); panel.Children.Add(row);
+        var w = new Window { Title = title, Content = panel, Owner = this, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
+        ok.Click += (_, _) => w.DialogResult = true;
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return w.ShowDialog() == true ? box.Text.Trim() : null;
+    }
+
+    private void LibContext(string action)
+    {
+        var rows = SelectedLibRows();
+        if (rows.Count == 0) return;
+        var first = rows[0];
+        var paths = rows.Select(r => r.Path).ToList();
+        switch (action)
+        {
+            case "play": PlayPath(first.Path); break;
+            case "add": _mgr.AddPaths(paths); break;
+            case "next": foreach (var p in Enumerable.Reverse(paths)) _mgr.QueueNext(p); break;     // reversed so the first selected plays first
+            case "queue": foreach (var p in paths) _mgr.Enqueue(p); break;
+            case "fav": _ = _lib.ToggleFavoriteAsync(rows); break;
+            case "tags":
+                if (rows.Count == 1)
+                {
+                    if (AskText("Edit tags", "Tags for this file, separated by commas. Leave empty to remove all tags.", first.TagsText) is { } t) _ = _lib.SetTagsAsync(first.Path, LibraryRules.ParseTags(t));
+                }
+                else if (AskText("Add tags", $"Tags to add to {rows.Count:N0} files, separated by commas.", "") is { } add && add.Length > 0)
+                    _ = _lib.ChangeTagsAsync(paths, LibraryRules.ParseTags(add), Array.Empty<string>());
+                break;
+            case "untag":
+                if (AskText("Remove tags", $"Tags to remove from {(rows.Count == 1 ? "this file" : rows.Count.ToString("N0") + " files")}, separated by commas.", "") is { } rm && rm.Length > 0)
+                    _ = _lib.ChangeTagsAsync(paths, Array.Empty<string>(), LibraryRules.ParseTags(rm));
+                break;
+            case "title":
+                if (AskText("Display title", "Shown in VEXORA only. The file on disk is not renamed. Leave empty to use the file name.", first.TitleOverride ?? first.DisplayTitle) is { } title) _ = _lib.SetTitleAsync(first.Path, title);
+                break;
+            case "resettitle": _ = _lib.SetTitleAsync(first.Path, null); break;
+            case "details": _lib.ShowDetails = true; _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; break;
+            case "info": OpenMediaInformation(first.Path); break;
+            case "reveal":
+                try
+                {
+                    if (File.Exists(first.Path)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{first.Path}\"") { UseShellExecute = true });
+                    else if (Path.GetDirectoryName(first.Path) is { } dir && Directory.Exists(dir)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });   // file gone: open its folder
+                    else _vm.Status = "The file and its folder were not found";
+                }
+                catch (Exception ex) { _vm.Status = "Could not open File Explorer: " + ex.Message; }
+                break;
+            case "remove":
+                if (MessageBox.Show(this, $"Remove {(rows.Count == 1 ? "this file" : rows.Count.ToString("N0") + " files")} from the library?\nThe files on disk are not deleted or changed. Favorites and tags are kept, and you can restore removed items from the \u22EF menu.", "Remove from library", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    _ = _lib.RemoveFromLibraryAsync(paths);
+                break;
+        }
+    }
     private void RecentPlay(object s, MouseButtonEventArgs e)
     {
         if (((ListBox)s).SelectedItem is not RecentEntry r) return;
@@ -393,7 +556,8 @@ public partial class MainWindow : Window
     private void Ctx(object s, RoutedEventArgs e)
     {
         var parts = ((string)((FrameworkElement)s).Tag).Split('|');
-        string? path = parts[0] switch { "lib" => (LibList.SelectedItem as LibraryItem)?.Path, "recent" => (RecentList.SelectedItem as RecentEntry)?.Path, _ => (PlaylistList.SelectedItem as MediaItem)?.Path };
+        if (parts[0] == "lib") { LibContext(parts[1]); return; }
+        string? path = parts[0] switch { "recent" => (RecentList.SelectedItem as RecentEntry)?.Path, _ => (PlaylistList.SelectedItem as MediaItem)?.Path };
         if (path == null) return;
         switch (parts[1])
         {
