@@ -11,18 +11,23 @@ namespace Vexora.App;
 /// <summary>Dialogs and display only; every conversion rule lives in <see cref="ConversionService"/>.</summary>
 public partial class ConvertWindow : Window
 {
-    private readonly string _enginePathFile;
-    private FfmpegEngine? _engine;
+    private readonly ConversionHost _host;
+    private readonly Action _openQueue;
+    private IConversionEngine? _engine;
     private IReadOnlyList<ConversionPreset> _available = Array.Empty<ConversionPreset>();
     private SourceProbe? _probe;
-    private CancellationTokenSource? _probeCts, _runCts;
-    private Task<ConversionResult>? _job;
+    private CancellationTokenSource? _probeCts;
+    private string? _jobId;
     private string? _finished;
 
-    public ConvertWindow(string dataDirectory, string? source)
+    public ConvertWindow(ConversionHost host, Action openQueue, string? source)
     {
         InitializeComponent();
-        _enginePathFile = Path.Combine(dataDirectory, "ffmpeg-path.txt");
+        _host = host;
+        _openQueue = openQueue;
+        _host.Queue.Changed += QueueChanged;
+        _host.Queue.Progressed += QueueProgressed;
+        Closed += (_, _) => { _host.Queue.Changed -= QueueChanged; _host.Queue.Progressed -= QueueProgressed; };
         Loaded += async (_, _) =>
         {
             await LoadEngineAsync();
@@ -30,19 +35,18 @@ public partial class ConvertWindow : Window
         };
     }
 
-    private bool Busy => _job is { IsCompleted: false };
+    private bool Busy => _jobId != null;
 
     private async Task LoadEngineAsync()
     {
         try
         {
-            string? saved = File.Exists(_enginePathFile) ? File.ReadAllText(_enginePathFile).Trim() : null;
-            _engine = FfmpegEngine.Find(new[] { saved, Path.Combine(AppContext.BaseDirectory, "ffmpeg") });
-            _available = _engine == null ? Array.Empty<ConversionPreset>()
-                : ConversionPresets.Available(await _engine.GetCapabilitiesAsync(CancellationToken.None));
+            var (engine, location, presets) = await _host.LoadAsync();
+            _engine = engine;
+            _available = presets;
             Status.Text = _engine == null
                 ? "FFmpeg was not found. Install it (winget install Gyan.FFmpeg) and reopen VEXORA, or use Locate FFmpeg."
-                : "Ready. Using " + _engine.Location;
+                : "Ready. Using " + location;
         }
         catch (Exception ex) { _engine = null; _available = Array.Empty<ConversionPreset>(); Status.Text = "FFmpeg could not be used: " + ex.Message; }
         ShowPresets();
@@ -93,6 +97,7 @@ public partial class ConvertWindow : Window
         var output = OutputPath();
         Destination.Text = output == null ? "Enter a valid folder and file name." : "Saves to: " + output;
         StartButton.IsEnabled = !Busy && _engine != null && _probe != null && output != null;
+        QueueButton.IsEnabled = StartButton.IsEnabled;
     }
 
     private void PresetChanged(object s, SelectionChangedEventArgs e) => UpdateDestination();
@@ -116,13 +121,22 @@ public partial class ConvertWindow : Window
         if (d.ShowDialog(this) != true) return;
         var folder = Path.GetDirectoryName(d.FileName)!;
         if (FfmpegEngine.Find(new[] { folder }, searchPath: false) == null) { Status.Text = "ffprobe.exe was not found beside that file."; return; }
-        try { Directory.CreateDirectory(Path.GetDirectoryName(_enginePathFile)!); File.WriteAllText(_enginePathFile, folder); }
+        try { _host.SaveLocation(folder); }
         catch (Exception ex) { Status.Text = "Could not remember that location: " + ex.Message; return; }
         await LoadEngineAsync();
         if (SourceBox.Text.Length > 0) await SetSourceAsync(SourceBox.Text);
     }
 
-    private async void Start(object s, RoutedEventArgs e)
+    private void Start(object s, RoutedEventArgs e) => Submit(runNow: true);
+    private void AddToQueue(object s, RoutedEventArgs e) => Submit(runNow: false);
+    private void OpenQueue(object s, RoutedEventArgs e) => _openQueue();
+
+    private void AddSeveral(object s, RoutedEventArgs e)
+    {
+        if (new BatchAddWindow(_host) { Owner = this }.ShowDialog() == true) _openQueue();
+    }
+
+    private void Submit(bool runNow)
     {
         if (Busy || _engine == null || Presets.SelectedItem is not ConversionPreset preset || OutputPath() is not { } output) return;
         var request = new ConversionRequest(SourceBox.Text, output, preset);
@@ -133,20 +147,39 @@ public partial class ConvertWindow : Window
             request = request with { Overwrite = true };
         }
 
-        _runCts = new CancellationTokenSource();
-        var token = _runCts.Token;
-        var progress = new Progress<ConversionProgress>(ShowProgress);
-        var service = new ConversionService(_engine);
+        var (job, error) = _host.Queue.Add(request);
+        if (job == null) { Status.Text = error; return; }
         _finished = null;
+        FolderButton.Visibility = Visibility.Collapsed;
+        if (!runNow)
+        {
+            Status.Text = "Added to the conversion queue." + (request.Overwrite ? " Permission to replace the file ends when VEXORA closes." : "");
+            return;
+        }
+        _jobId = job.Id;
         SetRunning(true);
-        _job = Task.Run(() => service.ConvertAsync(request, progress, token));
-        var result = await _job;
-        _runCts.Dispose(); _runCts = null;
+        Status.Text = _host.Queue.IsBusy ? "Waiting for the active conversion to finish..." : "Preparing";
+        _host.Queue.RunJob(job.Id);
+    }
+
+    // Queue events arrive on background threads; post them, never wait, so shutdown cannot deadlock.
+    private void QueueChanged() => Dispatcher.BeginInvoke(new Action(RefreshJob));
+    private void QueueProgressed(string id, ConversionProgress p) =>
+        Dispatcher.BeginInvoke(new Action(() => { if (id == _jobId) ShowProgress(p); }));
+
+    private void RefreshJob()
+    {
+        if (_jobId == null) return;
+        var job = _host.Queue.Find(_jobId);
+        bool waiting = job?.Status is QueueStatus.Queued or QueueStatus.Running;
+        if (waiting && _host.Queue.Notice.Length == 0) return;
+        _jobId = null;
         SetRunning(false);
+        UpdateDestination();
         Bar.IsIndeterminate = false;
-        Bar.Value = result.State == ConversionState.Completed ? 100 : 0;
-        Status.Text = result.Message;
-        _finished = result.State == ConversionState.Completed ? output : null;
+        Bar.Value = job?.Status == QueueStatus.Completed ? 100 : 0;
+        Status.Text = waiting ? _host.Queue.Notice : job?.Message ?? "The job was removed from the queue.";
+        _finished = job?.Status == QueueStatus.Completed ? job.Output : null;
         FolderButton.Visibility = _finished == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -156,12 +189,13 @@ public partial class ConvertWindow : Window
         EngineButton.IsEnabled = !running;
         CancelButton.IsEnabled = running;
         StartButton.IsEnabled = !running;
+        QueueButton.IsEnabled = !running;
         if (running) { FolderButton.Visibility = Visibility.Collapsed; Bar.Value = 0; }
     }
 
     private void ShowProgress(ConversionProgress p)
     {
-        if (_runCts == null || _job?.IsCompleted == true) return;   // late report: the final message wins
+        if (_jobId == null) return;   // late report: the final message wins
         Bar.IsIndeterminate = p.Percent == null;
         Bar.Value = p.Percent ?? 0;
         var text = p.State.ToString();
@@ -175,7 +209,7 @@ public partial class ConvertWindow : Window
         Status.Text = text;
     }
 
-    private void CancelConversion(object s, RoutedEventArgs e) { CancelButton.IsEnabled = false; _runCts?.Cancel(); }
+    private void CancelConversion(object s, RoutedEventArgs e) { CancelButton.IsEnabled = false; if (_jobId != null) _host.Queue.Cancel(_jobId); }
 
     private void OpenOutputFolder(object s, RoutedEventArgs e)
     {
@@ -184,20 +218,10 @@ public partial class ConvertWindow : Window
         catch (Exception ex) { Status.Text = "Could not open File Explorer: " + ex.Message; }
     }
 
-    /// <summary>False if the user chose to keep converting. Otherwise stops the encoder and waits for temp cleanup.</summary>
-    public bool ConfirmStop(Window owner)
-    {
-        if (!Busy) return true;
-        if (MessageBox.Show(owner, "A conversion is running. Cancel it?", "Convert / Save", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return false;
-        _runCts?.Cancel();
-        try { _job?.Wait(TimeSpan.FromSeconds(5)); } catch (AggregateException) { }   // the service never resumes on the UI thread
-        return true;
-    }
-
+    // Closing this window leaves the job with the queue, which outlives it.
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!ConfirmStop(this)) e.Cancel = true;
-        else _probeCts?.Cancel();
+        _probeCts?.Cancel();
         base.OnClosing(e);
     }
 }

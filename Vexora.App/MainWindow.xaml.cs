@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = settings;
+        _conversions = new ConversionHost(settings.DataDirectory);
         ApplyWindowState();                       // before the first frame, so the window never jumps
         _vm = new MainViewModel(_player, settings);
         _mgr = new PlaylistManager(_vm, store, settings);
@@ -97,12 +98,16 @@ public partial class MainWindow : Window
             else if (_recorder?.Busy != true && _epg?.Recordings?.Upcoming > 0 && MessageBox.Show(this,
                     "You have scheduled recordings. They will not record while VEXORA is closed. Close anyway?", "VEXORA",
                     MessageBoxButton.YesNo) != MessageBoxResult.Yes) { e.Cancel = true; return; }
-            if (_convertWin?.ConfirmStop(this) == false) { e.Cancel = true; return; }
+            if (_conversions.Queue.IsBusy && MessageBox.Show(this,
+                    "A conversion is running. Closing VEXORA will interrupt it; you can retry it next time. Pending jobs are kept.\n\nClose anyway?",
+                    "VEXORA", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) { e.Cancel = true; return; }
+            _conversions.Queue.Shutdown(TimeSpan.FromSeconds(10));   // stops FFmpeg and saves the final state
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
             _recordingsWin?.Close();
             _convertWin?.Close();
+            _queueWin?.Close();
             _epgWin?.Close();
             StopReminders();                      // also closes the pop-up, which would otherwise keep the app running
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
@@ -691,14 +696,30 @@ public partial class MainWindow : Window
     private EpgContext? _epg; private EpgGuideWindow? _epgWin;
     private EpgContext Epg => _epg ??= new EpgContext(new EpgStore(_settings.DataDirectory), Iptv);
 
+    private readonly ConversionHost _conversions;     // lives as long as the main window, not the queue window
     private ConvertWindow? _convertWin;
+    private ConversionQueueWindow? _queueWin;
+
+    private void ShowConversionQueue(object s, RoutedEventArgs e) => OpenConversionQueue();
+
+    public void OpenConversionQueue()
+    {
+        if (_queueWin == null)
+        {
+            _queueWin = new ConversionQueueWindow(_conversions) { Owner = this };
+            _queueWin.Closed += (_, _) => _queueWin = null;
+            _queueWin.Show();
+        }
+        else if (_queueWin.WindowState == WindowState.Minimized) _queueWin.WindowState = WindowState.Normal;
+        _queueWin.Activate();
+    }
 
     private void ShowConvert(object s, RoutedEventArgs e)
     {
         if (_convertWin == null)
         {
             var current = _vm.PlayingPath ?? _vm.Selected?.Path;
-            _convertWin = new ConvertWindow(_settings.DataDirectory, MediaSource.IsNetwork(current) ? null : current) { Owner = this };
+            _convertWin = new ConvertWindow(_conversions, OpenConversionQueue, MediaSource.IsNetwork(current) ? null : current) { Owner = this };
             _convertWin.Closed += (_, _) => _convertWin = null;
             _convertWin.Show();
         }
