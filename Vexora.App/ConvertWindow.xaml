@@ -25,8 +25,11 @@
     <TextBlock x:Name="Status" Margin="0,8,0,0" TextWrapping="Wrap"/>
     <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
       <Button x:Name="EngineButton" Content="Locate FFmpeg..." Style="{DynamicResource PillButton}" Click="LocateEngine"/>
+      <Button Content="Add several files..." Style="{DynamicResource PillButton}" Click="AddSeveral"/>
+      <Button Content="Open queue" Style="{DynamicResource PillButton}" Click="OpenQueue"/>
       <Button x:Name="FolderButton" Content="Open output folder" Style="{DynamicResource PillButton}" Click="OpenOutputFolder" Visibility="Collapsed"/>
       <Button x:Name="CancelButton" Content="Cancel" Style="{DynamicResource PillButton}" Click="CancelConversion" IsEnabled="False"/>
+      <Button x:Name="QueueButton" Content="Add to queue" Style="{DynamicResource PillButton}" Click="AddToQueue" IsEnabled="False"/>
       <Button x:Name="StartButton" Content="Start conversion" Style="{DynamicResource PillButton}" Click="Start" IsEnabled="False"/>
     </WrapPanel>
   </StackPanel>

@@ -1,0 +1,417 @@
+using System.Text.Json.Serialization;
+namespace Vexora.Core;
+
+public enum QueueStatus { Queued, Running, Completed, Failed, Cancelled, Interrupted }
+
+/// <summary>One queued conversion. It holds a preset id only, never FFmpeg arguments.</summary>
+public sealed record ConversionJob
+{
+    public string Id { get; init; } = Guid.NewGuid().ToString("N");
+    public string Source { get; init; } = "";
+    public string Output { get; init; } = "";
+    public string PresetId { get; init; } = "";
+    public long SizeBytes { get; init; }
+    public DateTime AddedUtc { get; init; }
+    public DateTime? StartedUtc { get; init; }
+    public DateTime? CompletedUtc { get; init; }
+    public QueueStatus Status { get; init; }
+    public string Message { get; init; } = "";
+    /// <summary>Permission to replace a file lasts for this session only; it is never saved.</summary>
+    [JsonIgnore] public bool Overwrite { get; init; }
+}
+
+public interface IConversionQueueStore
+{
+    List<ConversionJob> Load();
+    void Save(IReadOnlyList<ConversionJob> jobs);
+}
+
+/// <summary>Remembers source probes, so a file reviewed in a dialog is not probed again unless it changed.</summary>
+public sealed class ProbeCache
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Size, DateTime Written, SourceProbe Probe)> _items = new();
+
+    public IConversionEngine Wrap(IConversionEngine inner) => new Cached(inner, this);
+
+    private sealed class Cached(IConversionEngine inner, ProbeCache cache) : IConversionEngine
+    {
+        public Task<EngineCapabilities> GetCapabilitiesAsync(CancellationToken ct) => inner.GetCapabilitiesAsync(ct);
+        public Task<EngineResult> RunAsync(string s, string t, ConversionPreset p, Action<double, double?> progress, CancellationToken ct) =>
+            inner.RunAsync(s, t, p, progress, ct);
+
+        public async Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct)
+        {
+            var file = new FileInfo(path);
+            if (path.EndsWith(".vxpart", StringComparison.OrdinalIgnoreCase) || !file.Exists)
+                return await inner.ProbeAsync(path, ct).ConfigureAwait(false);
+            long size = file.Length; var written = file.LastWriteTimeUtc;
+            if (cache._items.TryGetValue(path, out var hit) && hit.Size == size && hit.Written == written) return hit.Probe;
+            var probe = await inner.ProbeAsync(path, ct).ConfigureAwait(false);
+            if (probe != null) cache._items[path] = (size, written, probe);
+            return probe;
+        }
+    }
+}
+
+/// <summary>
+/// The only thing in VEXORA that runs conversions: one at a time, each through <see cref="ConversionService"/>.
+/// Events are raised on background threads; a UI must post (not send) them to its own thread.
+/// </summary>
+public sealed class ConversionQueueService
+{
+    private readonly IConversionQueueStore _store;
+    private readonly Func<IConversionEngine?> _engine;
+    private readonly Func<string, long?>? _freeBytes;
+    private readonly int _historyLimit;
+    private readonly object _gate = new();
+    private readonly List<ConversionJob> _jobs = new();
+    private readonly List<string> _requested = new();   // jobs to run even though the whole queue was not started
+    private CancellationTokenSource? _activeCts;
+    private string? _activeId;
+    private Task? _runner;
+    private bool _all, _closing;
+
+    public event Action? Changed;
+    public event Action<string, ConversionProgress>? Progressed;
+
+    public ConversionQueueService(IConversionQueueStore store, Func<IConversionEngine?> engine,
+        Func<string, long?>? freeBytes = null, int historyLimit = 200)
+    {
+        _store = store; _engine = engine; _freeBytes = freeBytes; _historyLimit = historyLimit;
+        Restore();
+    }
+
+    public IReadOnlyList<ConversionJob> Jobs { get { lock (_gate) return _jobs.ToList(); } }
+    public ConversionJob? Find(string id) { lock (_gate) return _jobs.FirstOrDefault(j => j.Id == id); }
+    public bool IsBusy { get { lock (_gate) return _activeId != null; } }
+    /// <summary>True while the queue will continue on to further pending jobs.</summary>
+    public bool IsStarted { get { lock (_gate) return _all; } }
+    /// <summary>A queue-wide problem such as a missing FFmpeg or a failed save; empty when all is well.</summary>
+    public string Notice { get; private set; } = "";
+    /// <summary>Completes when the queue next goes idle.</summary>
+    public Task Idle { get { lock (_gate) return _runner ?? Task.CompletedTask; } }
+
+    /// <summary>1-based place among pending jobs, or null.</summary>
+    public static int? Position(IReadOnlyList<ConversionJob> jobs, string id)
+    {
+        int n = 0;
+        foreach (var j in jobs)
+        {
+            if (j.Status != QueueStatus.Queued) continue;
+            n++;
+            if (j.Id == id) return n;
+        }
+        return null;
+    }
+
+    private void Restore()
+    {
+        var ids = new HashSet<string>();
+        var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        foreach (var saved in _store.Load())
+        {
+            var j = saved;
+            if (string.IsNullOrWhiteSpace(j.Id) || string.IsNullOrWhiteSpace(j.Source) || string.IsNullOrWhiteSpace(j.Output)
+                || j.PresetId == null || !Enum.IsDefined(j.Status) || !ids.Add(j.Id)) { changed = true; continue; }
+            if (j.Status == QueueStatus.Running)
+            {
+                j = j with { Status = QueueStatus.Interrupted, CompletedUtc = DateTime.UtcNow, Message = "VEXORA closed unexpectedly during this conversion." };
+                changed = true;
+            }
+            if (j.Status == QueueStatus.Queued && !outputs.Add(j.Output))
+            {
+                j = j with { Status = QueueStatus.Failed, Message = "Another queued job writes to the same file." };
+                changed = true;
+            }
+            _jobs.Add(j with { Message = j.Message ?? "" });
+        }
+        if (changed) lock (_gate) Save();
+    }
+
+    private static bool Active(ConversionJob j) => j.Status is QueueStatus.Queued or QueueStatus.Running;
+
+    private bool Claimed(string output, string? except = null) =>
+        _jobs.Any(j => j.Id != except && Active(j) && string.Equals(j.Output, output, StringComparison.OrdinalIgnoreCase));
+
+    private string UniqueOutput(string folder, string stem, string extension, string? except = null)
+    {
+        for (int n = 1; ; n++)
+        {
+            var path = Path.Combine(folder, stem + (n == 1 ? "" : $" ({n})") + extension);
+            if (!File.Exists(path) && !Directory.Exists(path) && !Claimed(path, except)) return path;
+        }
+    }
+
+    private static long Size(string path) { try { return new FileInfo(path).Length; } catch (Exception) { return 0; } }
+
+    /// <summary>Adds one job with a chosen output name. Returns the job, or the reason it was refused.</summary>
+    public (ConversionJob? Job, string? Error) Add(ConversionRequest r)
+    {
+        if (ConversionRules.Validate(r) is { } problem) return (null, problem);
+        ConversionJob job;
+        lock (_gate)
+        {
+            if (Claimed(r.Output)) return (null, "A queued job already writes to that file.");
+            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Overwrite = r.Overwrite,
+                SizeBytes = Size(r.Source), AddedUtc = DateTime.UtcNow };
+            _jobs.Add(job);
+            Save();
+        }
+        Changed?.Invoke();
+        return (job, null);
+    }
+
+    /// <summary>Adds reviewed files. Each gets a unique output name; unsuitable and duplicate files are reported.</summary>
+    public (int Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddBatch(
+        IEnumerable<(string Source, SourceProbe? Probe)> files, ConversionPreset preset, string folder)
+    {
+        var rejected = new List<(string, string)>();
+        int added = 0;
+        bool folderOk = Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
+        lock (_gate)
+        {
+            foreach (var (source, probe) in files)
+            {
+                string? why = !folderOk ? "The output folder does not exist."
+                    : !File.Exists(source) ? "The file was not found."
+                    : probe == null ? "Could not be read as media."
+                    : !ConversionPresets.Fits(preset, probe) ? (preset.Video ? "Has no video track." : "Has no audio track.")
+                    : _jobs.Any(j => Active(j) && j.PresetId == preset.Id
+                        && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase))
+                        ? "Already in the queue." : null;
+                if (why != null) { rejected.Add((source, why)); continue; }
+                var output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_converted", preset.Extension);
+                _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = preset.Id, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
+                added++;
+            }
+            if (added > 0) Save();
+        }
+        if (added > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    /// <summary>Runs every pending job, in order.</summary>
+    public void Start() { lock (_gate) { if (_closing) return; _all = true; Notice = ""; Wake(); } Changed?.Invoke(); }
+
+    /// <summary>Runs one job next without starting the rest of the queue.</summary>
+    public void RunJob(string id)
+    {
+        lock (_gate) { if (_closing || _requested.Contains(id)) return; _requested.Add(id); Notice = ""; Wake(); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>The active job finishes; nothing further starts.</summary>
+    public void Pause() { lock (_gate) { _all = false; _requested.Clear(); } Changed?.Invoke(); }
+
+    public void CancelActive() { lock (_gate) _activeCts?.Cancel(); }
+
+    /// <summary>Cancels the given jobs that are still pending; the running one is left alone.</summary>
+    public void CancelPending(IEnumerable<string> ids) => Edit(ids, j => j.Status != QueueStatus.Queued ? j
+        : j with { Status = QueueStatus.Cancelled, CompletedUtc = DateTime.UtcNow, Message = "Cancelled before it started." });
+
+    /// <summary>Cancels one job whether it is pending or running.</summary>
+    public void Cancel(string id)
+    {
+        bool running;
+        lock (_gate) { running = _activeId == id; if (running) _activeCts?.Cancel(); }
+        if (!running) CancelPending(new[] { id });
+    }
+
+    public void Retry(IEnumerable<string> ids)
+    {
+        var set = ids.ToHashSet();
+        lock (_gate)
+        {
+            foreach (var j in _jobs.Where(j => set.Contains(j.Id)
+                && j.Status is QueueStatus.Failed or QueueStatus.Interrupted or QueueStatus.Cancelled).ToList())
+            {
+                var output = j.Output;
+                if (File.Exists(output) || Claimed(output, j.Id))
+                    output = UniqueOutput(Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output), Path.GetExtension(output), j.Id);
+                _jobs.Remove(j);      // goes to the back of the queue
+                _jobs.Add(j with { Status = QueueStatus.Queued, Output = output, Overwrite = false, StartedUtc = null, CompletedUtc = null, Message = "" });
+            }
+            Save();
+            if (_all) Wake();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Swaps a pending job with its pending neighbour.</summary>
+    public void Move(string id, int direction)
+    {
+        lock (_gate)
+        {
+            int from = _jobs.FindIndex(j => j.Id == id);
+            if (from < 0 || _jobs[from].Status != QueueStatus.Queued) return;
+            for (int to = from + Math.Sign(direction); to != from && to >= 0 && to < _jobs.Count; to += Math.Sign(direction))
+            {
+                if (_jobs[to].Status != QueueStatus.Queued) continue;
+                (_jobs[from], _jobs[to]) = (_jobs[to], _jobs[from]);
+                Save();
+                break;
+            }
+        }
+        Changed?.Invoke();
+    }
+
+    public void Remove(IEnumerable<string> ids)
+    {
+        var set = ids.ToHashSet();
+        lock (_gate) { if (_jobs.RemoveAll(j => set.Contains(j.Id) && j.Status != QueueStatus.Running && j.Id != _activeId) > 0) Save(); }
+        Changed?.Invoke();
+    }
+
+    public void ClearCompleted()
+    {
+        lock (_gate) { if (_jobs.RemoveAll(j => j.Status is QueueStatus.Completed or QueueStatus.Cancelled) > 0) Save(); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>For application exit: the active job becomes Interrupted, pending jobs stay queued.</summary>
+    public void Shutdown(TimeSpan timeout)
+    {
+        Task? runner;
+        lock (_gate) { _closing = true; _all = false; _requested.Clear(); _activeCts?.Cancel(); runner = _runner; }
+        if (runner != null && !runner.Wait(timeout))
+        {
+            lock (_gate)
+            {
+                int i = _jobs.FindIndex(j => j.Id == _activeId);
+                if (i >= 0) { _jobs[i] = Interrupted(_jobs[i]); Save(); }
+            }
+        }
+    }
+
+    private static ConversionJob Interrupted(ConversionJob j) =>
+        j with { Status = QueueStatus.Interrupted, CompletedUtc = DateTime.UtcNow, Message = "VEXORA was closed during this conversion." };
+
+    private void Edit(IEnumerable<string> ids, Func<ConversionJob, ConversionJob> change)
+    {
+        var set = ids.ToHashSet();
+        lock (_gate)
+        {
+            for (int i = 0; i < _jobs.Count; i++) if (set.Contains(_jobs[i].Id)) _jobs[i] = change(_jobs[i]);
+            Trim();
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
+    // Caller holds _gate.
+    private void Wake() => _runner ??= Task.Run(RunLoopAsync);
+
+    // Caller holds _gate.
+    private ConversionJob? Next()
+    {
+        while (_requested.Count > 0)
+        {
+            var id = _requested[0];
+            _requested.RemoveAt(0);
+            if (_jobs.FirstOrDefault(j => j.Id == id && j.Status == QueueStatus.Queued) is { } wanted) return wanted;
+        }
+        return _all ? _jobs.FirstOrDefault(j => j.Status == QueueStatus.Queued) : null;
+    }
+
+    private async Task RunLoopAsync()
+    {
+        while (true)
+        {
+            ConversionJob? job;
+            CancellationTokenSource cts;
+            lock (_gate)
+            {
+                job = _closing ? null : Next();
+                if (job == null) { _all = false; _runner = null; break; }
+                cts = _activeCts = new CancellationTokenSource();
+                _activeId = job.Id;
+            }
+
+            IConversionEngine? engine = null;
+            EngineCapabilities? caps = null;
+            string problem = "FFmpeg was not found.";
+            try
+            {
+                engine = _engine();
+                if (engine != null) caps = await engine.GetCapabilitiesAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { problem = "FFmpeg could not be used: " + ex.Message; }
+
+            if (caps == null && !cts.IsCancellationRequested)
+            {
+                // Nothing can run, so keep the jobs queued instead of failing every one of them.
+                lock (_gate) { Notice = problem; _all = false; _requested.Clear(); _activeId = null; _activeCts = null; _runner = null; }
+                cts.Dispose();
+                break;
+            }
+
+            lock (_gate)
+            {
+                int i = _jobs.FindIndex(j => j.Id == job.Id && j.Status == QueueStatus.Queued);
+                if (i < 0) { _activeId = null; _activeCts = null; cts.Dispose(); continue; }   // removed or cancelled meanwhile
+                job = _jobs[i] = _jobs[i] with { Status = QueueStatus.Running, StartedUtc = DateTime.UtcNow, Message = "" };
+                Save();
+            }
+            Changed?.Invoke();
+
+            var result = await ExecuteAsync(job, engine, caps, cts.Token).ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                int i = _jobs.FindIndex(j => j.Id == job.Id);
+                if (i >= 0)
+                    _jobs[i] = _closing && result.State == ConversionState.Cancelled ? Interrupted(_jobs[i]) : _jobs[i] with
+                    {
+                        Status = result.State switch { ConversionState.Completed => QueueStatus.Completed, ConversionState.Cancelled => QueueStatus.Cancelled, _ => QueueStatus.Failed },
+                        CompletedUtc = DateTime.UtcNow, Message = result.Message, Overwrite = false,
+                    };
+                _activeId = null; _activeCts = null;
+                Trim();
+                Save();
+            }
+            cts.Dispose();
+            Changed?.Invoke();
+        }
+        Changed?.Invoke();
+    }
+
+    private async Task<ConversionResult> ExecuteAsync(ConversionJob job, IConversionEngine? engine, EngineCapabilities? caps, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || engine == null || caps == null) return new(ConversionState.Cancelled, "Conversion cancelled.");
+        try
+        {
+            var preset = ConversionPresets.All.FirstOrDefault(p => p.Id == job.PresetId);
+            if (preset == null) return new(ConversionState.Failed, "This format is no longer available in VEXORA.");
+            if (!ConversionPresets.Available(caps).Contains(preset))
+                return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");
+            var service = new ConversionService(engine, _freeBytes);
+            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite),
+                new Forward(p => Progressed?.Invoke(job.Id, p)), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) { return new(ConversionState.Failed, "Conversion failed. " + ex.Message); }
+    }
+
+    private sealed class Forward(Action<ConversionProgress> report) : IProgress<ConversionProgress>
+    {
+        public void Report(ConversionProgress value) => report(value);
+    }
+
+    // Caller holds _gate. Interrupted and pending jobs are never dropped; finished ones go before failures.
+    private void Trim()
+    {
+        var finished = _jobs.Where(j => j.Status is QueueStatus.Completed or QueueStatus.Cancelled or QueueStatus.Failed).ToList();
+        if (finished.Count <= _historyLimit) return;
+        foreach (var old in finished.OrderBy(j => j.Status == QueueStatus.Failed).ThenBy(j => j.CompletedUtc).Take(finished.Count - _historyLimit))
+            _jobs.Remove(old);
+    }
+
+    // Caller holds _gate, so an older list can never overwrite a newer one.
+    private void Save()
+    {
+        try { _store.Save(_jobs); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Notice = "The queue could not be saved: " + ex.Message; }
+    }
+}

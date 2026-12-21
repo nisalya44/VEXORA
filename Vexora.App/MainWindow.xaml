@@ -16,6 +16,7 @@
     <MenuItem Header="TV Guide..." Click="ShowTvGuide"/>
     <MenuItem Header="Recordings Library..." Click="ShowRecordings"/>
     <MenuItem Header="Convert / Save..." Click="ShowConvert"/>
+    <MenuItem Header="Conversion Queue..." Click="ShowConversionQueue"/>
     <MenuItem Header="Reminders &amp; Notifications..." Click="ShowNotificationCenter"/>
     <MenuItem x:Name="RecentMenu" Header="Open Recent Media" SubmenuOpened="RecentOpened"><MenuItem Header="(empty)" IsEnabled="False"/></MenuItem>
     <Separator/><MenuItem Header="Quit" Click="Quit"/>
