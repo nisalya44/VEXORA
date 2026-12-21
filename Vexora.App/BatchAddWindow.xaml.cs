@@ -87,7 +87,7 @@ public partial class BatchAddWindow : Window
         {
             if (!i.Read) { unread++; i.Check = ""; continue; }
             bool fits = preset != null && i.Probe != null && ConversionPresets.Fits(preset, i.Probe);
-            i.Check = i.Probe == null ? "Unreadable" : preset == null ? "" : fits ? "Ready" : preset.Video ? "No video track" : "No audio track";
+            i.Check = i.Probe == null ? "Unreadable" : preset == null ? "" : fits ? "Ready" : preset.FromAudio ? "Not audio-only" : preset.Video ? "No video track" : "No audio track";
             if (fits) ready++;
         }
         AddButton.IsEnabled = ready > 0 && unread == 0 && Directory.Exists(FolderBox.Text.Trim());

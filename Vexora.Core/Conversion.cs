@@ -7,13 +7,15 @@ public sealed record ConversionPreset(
     string Id, string Name, string Extension, string Muxer, bool Video, bool Audio,
     IReadOnlyList<string> Encoders, IReadOnlyList<string> Args)
 {
+    /// <summary>A video made from an audio-only source: its cover art if it has one, otherwise a black screen.</summary>
+    public bool FromAudio { get; init; }
     public bool IsCopy => Encoders.Count == 0;
     public override string ToString() => Name;
 }
 
 public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnlySet<string> Muxers);
 
-public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary)
+public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary, bool HasCover = false)
 {
     /// <summary>How long the output of a preset should be, or null when the source does not say.</summary>
     public double? Expected(ConversionPreset p)
@@ -58,13 +60,20 @@ public static class ConversionPresets
         AudioPreset("m4a", "M4A audio (AAC 192 kbps)", ".m4a", "ipod", "aac", "-b:a", "192k"),
         AudioPreset("wav", "WAV audio (16-bit PCM)", ".wav", "wav", "pcm_s16le", "-rf64", "auto"),
         AudioPreset("flac", "FLAC audio (lossless)", ".flac", "flac", "flac"),
+        new ConversionPreset("audio-mp4", "MP4 video from audio (cover art or black screen)", ".mp4", "mp4", true, true, new[] { "libx264", "aac" },
+            new[] { "-c:v", "libx264", "-tune", "stillimage", "-preset", "veryfast", "-crf", "23", "-g", "8", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart" }) { FromAudio = true },
     };
 
     /// <summary>Only presets whose encoders and container the installed engine really has.</summary>
     public static IReadOnlyList<ConversionPreset> Available(EngineCapabilities c) =>
         All.Where(p => c.Muxers.Contains(p.Muxer) && p.Encoders.All(c.Encoders.Contains)).ToList();
 
-    public static bool Fits(ConversionPreset p, SourceProbe s) => p.Video ? s.HasVideo : s.HasAudio;
+    public static bool Fits(ConversionPreset p, SourceProbe s) => p.FromAudio ? s.HasAudio && !s.HasVideo : p.Video ? s.HasVideo : s.HasAudio;
+
+    /// <summary>The reason a source does not suit a preset.</summary>
+    public static string WhyNot(ConversionPreset p, SourceProbe s) =>
+        p.FromAudio ? (s.HasVideo ? "Already has video; use a normal video format." : "Has no audio track.")
+        : p.Video ? "The source has no video track." : "The source has no audio track.";
 }
 
 public static class ConversionStates
@@ -123,7 +132,7 @@ public static class ConversionRules
         const long floor = 50L * 1024 * 1024;
         if (p.IsCopy) return sourceBytes + floor;
         if (seconds is not { } s) return floor;
-        double perSecond = p.Id == "wav" ? 200_000 : p.Video ? 250_000 : p.Id == "flac" ? 120_000 : 25_000;
+        double perSecond = p.Id == "wav" ? 200_000 : p.FromAudio ? 40_000 : p.Video ? 250_000 : p.Id == "flac" ? 120_000 : 25_000;
         return (long)(s * perSecond) + floor;
     }
 
@@ -189,7 +198,7 @@ public sealed class ConversionService
             var source = await _engine.ProbeAsync(r.Source, ct).ConfigureAwait(false);
             if (source == null) return End(ConversionState.Failed, "The source file could not be read as media.");
             if (!ConversionPresets.Fits(r.Preset, source))
-                return End(ConversionState.Failed, r.Preset.Video ? "The source has no video track." : "The source has no audio track.");
+                return End(ConversionState.Failed, ConversionPresets.WhyNot(r.Preset, source));
 
             var folder = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
             long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Expected(r.Preset), r.Preset);
