@@ -4,7 +4,7 @@ using Vexora.Core;
 namespace Vexora.App;
 
 /// <summary>One manual recording at a time. Owned by the main window, so closing the IPTV manager keeps recording.</summary>
-public sealed class RecordingController : IDisposable
+public sealed class RecordingController : IRecorder, IDisposable
 {
     private const long MinStart = 1L << 30, Reserve = 512L << 20;
     private readonly IRecordingEngine _engine;
@@ -18,6 +18,14 @@ public sealed class RecordingController : IDisposable
     public RecordingState State { get; private set; }
     public string Status { get; private set; } = "";
     public event Action? Changed;
+    public int Session { get; private set; }
+    public bool TryStart(string url, string title)
+    {
+        if (Busy) return false;
+        Start(url, title, null);
+        return State == RecordingState.Recording;
+    }
+    public Task StopAsync() => Stop();
     public bool Busy => State is RecordingState.Recording or RecordingState.Finalizing;
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "VEXORA", "Recordings");
 
@@ -35,6 +43,7 @@ public sealed class RecordingController : IDisposable
             _started = _lastGrowth = DateTime.UtcNow; _limit = limit; _lastBytes = 0;
             if (!_engine.Start(url, _path)) { _engine.Stop(); Set(RecordingState.Failed, "The engine could not start recording."); return; }
             _timer.Start();
+            Session++;
             Set(RecordingState.Recording, "Connecting…");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Set(RecordingState.Failed, "Cannot write to the recordings folder."); }
