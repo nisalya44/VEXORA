@@ -18,6 +18,7 @@ internal sealed class EncodingPanel : StackPanel
     private readonly TextBox _quality = new(), _mbps = new(), _width = new(), _height = new(), _name = new();
     private readonly TextBlock _description = Note(), _summary = Note(), _message = Note();
     private readonly StackPanel _video = new();
+    private readonly CheckBox _upscale = new() { Content = "Upscale smaller videos" };
     private readonly Button _update, _delete;
 
     public EncodingPanel(ConversionHost host)
@@ -45,6 +46,10 @@ internal sealed class EncodingPanel : StackPanel
             ("Quality (lower = better)", _quality), ("Bitrate (Mbps)", _mbps), ("Resolution", _resolution), ("Custom width", _width),
             ("Custom height", _height), ("Frame rate", _fps), ("Encoding speed", _speed) })
             _video.Children.Add(Row(label, box));
+
+        _upscale.SetResourceReference(Control.ForegroundProperty, "Text");
+        _video.Children.Add(Row("", _upscale));
+        _upscale.Click += (_, _) => Edited();
 
         var advanced = new StackPanel();
         advanced.Children.Add(_video);
@@ -117,6 +122,7 @@ internal sealed class EncodingPanel : StackPanel
         Fill(_codec, codecs);
         Select(_codec, s.Codec); Select(_rate, s.Rate); Select(_resolution, s.Resolution); Select(_fps, s.Fps);
         Select(_speed, s.Speed); Select(_audio, s.AudioKbps); Select(_hardware, s.Hardware);
+        _upscale.IsChecked = s.AllowUpscale;
         _quality.Text = s.Quality.ToString(CultureInfo.InvariantCulture);
         _mbps.Text = s.VideoMbps.ToString(CultureInfo.InvariantCulture);
         _width.Text = s.Width.ToString(CultureInfo.InvariantCulture);
@@ -150,6 +156,7 @@ internal sealed class EncodingPanel : StackPanel
         {
             Codec = Value<VideoCodec>(_codec), Rate = Value<RateControl>(_rate), Resolution = Value<VideoResolution>(_resolution),
             Fps = Value<int>(_fps), Speed = Value<EncodeSpeed>(_speed), AudioKbps = Value<int>(_audio), Hardware = Value<HardwarePolicy>(_hardware),
+            AllowUpscale = _upscale.IsChecked == true,
             Quality = Int(_quality), Width = Int(_width), Height = Int(_height),
             VideoMbps = double.TryParse(_mbps.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : -1,
         };

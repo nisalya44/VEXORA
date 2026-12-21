@@ -18,6 +18,8 @@ public sealed record EncodingSettings
     public VideoResolution Resolution { get; init; }
     public int Width { get; init; } = 1920;
     public int Height { get; init; } = 1080;
+    /// <summary>When false, a source smaller than the chosen resolution keeps its own size.</summary>
+    public bool AllowUpscale { get; init; } = true;
     /// <summary>0 keeps the source frame rate.</summary>
     public int Fps { get; init; }
     public EncodeSpeed Speed { get; init; } = EncodeSpeed.Medium;
@@ -175,7 +177,7 @@ public static class EncodingArguments
 
         var filters = new List<string>();
         int height = s.Resolution switch { VideoResolution.P2160 => 2160, VideoResolution.P1440 => 1440, VideoResolution.P1080 => 1080, VideoResolution.P720 => 720, VideoResolution.P480 => 480, _ => 0 };
-        filters.Add(height > 0 ? $"scale=-2:'trunc(min({height},ih)/2)*2'"      // never upscales
+        filters.Add(height > 0 ? s.AllowUpscale ? $"scale=-2:{height}:flags=lanczos" : $"scale=-2:'trunc(min({height},ih)/2)*2'"
             : s.Resolution == VideoResolution.Custom ? $"scale=w={s.Width}:h={s.Height}:force_original_aspect_ratio=decrease:force_divisible_by=2"
             : "scale=trunc(iw/2)*2:trunc(ih/2)*2");
         if (s.Fps > 0) filters.Add("fps=" + N(s.Fps));
@@ -197,8 +199,8 @@ public sealed class EncodingProfileService
     {
         new("builtin-best", "Best Quality", "Near-transparent H.264. Larger files, slower.", new() { Quality = 18, Speed = EncodeSpeed.Slow, AudioKbps = 256 }, true),
         new("builtin-1080p", "Balanced 1080p", "Good quality and size for everyday viewing.", new() { Quality = 22, Resolution = VideoResolution.P1080 }, true),
-        new("builtin-small", "Small File Size", "H.265 at 720p to save space.", new() { Codec = VideoCodec.H265, Quality = 28, Resolution = VideoResolution.P720, AudioKbps = 128 }, true),
-        new("builtin-4k", "High Quality 4K", "H.265 up to 2160p. Never upscales.", new() { Codec = VideoCodec.H265, Quality = 22, Resolution = VideoResolution.P2160, Speed = EncodeSpeed.Slow, AudioKbps = 256 }, true),
+        new("builtin-small", "Small File Size", "H.265, 720p or smaller, to save space.", new() { Codec = VideoCodec.H265, Quality = 28, Resolution = VideoResolution.P720, AllowUpscale = false, AudioKbps = 128 }, true),
+        new("builtin-4k", "High Quality 4K", "H.265 at 2160p. Smaller videos are upscaled.", new() { Codec = VideoCodec.H265, Quality = 22, Resolution = VideoResolution.P2160, Speed = EncodeSpeed.Slow, AudioKbps = 256 }, true),
         new("builtin-fast", "Fast Conversion", "Quickest software encode. Larger files.", new() { Quality = 23, Speed = EncodeSpeed.Fastest }, true),
         new("builtin-hw", "Hardware Accelerated", "Uses a working GPU encoder, else software.", new() { Quality = 23, Hardware = HardwarePolicy.PreferHardware }, true),
     };
