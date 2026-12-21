@@ -74,6 +74,7 @@ public partial class MainWindow : Window
             SyncStartup(interactive: false);
             await _lib.LoadAsync();
         };
+        Loaded += (_, _) => StartReminders();
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
         // The video lives in its own overlay window. Without this the first click on the video leaves keyboard focus in a window
@@ -92,6 +93,7 @@ public partial class MainWindow : Window
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
             _epgWin?.Close();
+            StopReminders();                      // also closes the pop-up, which would otherwise keep the app running
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
             CaptureSession();
         };

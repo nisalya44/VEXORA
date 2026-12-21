@@ -104,7 +104,7 @@ public sealed class SettingsService
     {
         Current.General = new(); Current.Appearance = new(); Current.Playback = new();
         Current.Library = new(); Current.Playlist = new(); Current.Shortcuts = new();
-        Current.Eq = new(); Current.Subtitle = new(); Current.AudioDevice = null; Current.Video = new();
+        Current.Eq = new(); Current.Subtitle = new(); Current.AudioDevice = null; Current.Video = new(); Current.Reminders = new();
         Notify(All);
     }
 

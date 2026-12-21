@@ -37,6 +37,18 @@ public partial class IptvManagerWindow : Window
     private readonly EpgContext _epg;
     private readonly Func<EpgGuideWindow> _guide;
     private void OpenGuide(object s, RoutedEventArgs e) => _guide();
+    private void OpenReminders(object s, RoutedEventArgs e) => _epg.Reminders?.Actions.ShowCenter();
+
+    public async Task SelectChannelAsync(string channelId)
+    {
+        await ReloadAsync();
+        SearchBox.Text = ""; _searchTimer.Stop(); _vm.Search = "";
+        _vm.SelectedNav = _vm.Nav.FirstOrDefault(n => !n.IsHeader && n.Scope == IptvScope.All);
+        _vm.Filter();
+        if (_vm.Rows.FirstOrDefault(r => r.Channel.Id == channelId) is not { } row) return;
+        Channels.SelectedItem = row;
+        Channels.ScrollIntoView(row);
+    }
     private void CurrentProgramme(object s, RoutedEventArgs e) { if (One is { } r) _guide().ShowProgramme(r.Channel.Id, false); }
     private void NextProgramme(object s, RoutedEventArgs e) { if (One is { } r) _guide().ShowProgramme(r.Channel.Id, true); }
     private void GuideSources(object s, RoutedEventArgs e) => _guide().ShowSources();

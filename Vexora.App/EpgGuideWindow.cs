@@ -40,6 +40,10 @@ public sealed class EpgGuideWindow : Window
     private CancellationTokenSource? _searching;
     private bool _loading;
     private EpgSourcesWindow? _sources;
+    private readonly ReminderService? _reminders;
+    private readonly WatchlistPanel? _watchlist;
+    private (GuideRow Row, EpgProgramme? Programme)? _shownDetails;
+    private ScheduledItem? _pending;
 
     public EpgGuideWindow(EpgContext epg, MainViewModel main)
     {
@@ -57,6 +61,8 @@ public sealed class EpgGuideWindow : Window
         _zone.Margin = new Thickness(8, 0, 0, 0); bar.Children.Add(_zone);
         Add(bar, "Sources…", ShowSources);
         Add(bar, "Mapping…", () => ShowMapping(null));
+        _reminders = epg.Reminders;
+        if (_reminders != null) Add(bar, "Reminders…", _reminders.Actions.ShowCenter);
 
         var guide = new DockPanel();
         DockPanel.SetDock(_scroll, Dock.Right); guide.Children.Add(_scroll); guide.Children.Add(_grid);
@@ -74,6 +80,12 @@ public sealed class EpgGuideWindow : Window
         _tabs.Items.Add(new TabItem { Header = "Guide", Content = guide });
         _tabs.Items.Add(new TabItem { Header = "Now & Next", Content = _nowList });
         _tabs.Items.Add(new TabItem { Header = "Search", Content = search });
+        if (_reminders != null)
+        {
+            _watchlist = new WatchlistPanel(_reminders);
+            _tabs.Items.Add(new TabItem { Header = "Watchlist", Content = _watchlist });
+            _reminders.Changed += RemindersChanged;
+        }
 
         var root = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top); root.Children.Add(bar);
@@ -111,10 +123,12 @@ public sealed class EpgGuideWindow : Window
         _results.SelectionChanged += (_, _) => { if (_results.SelectedItem is Hit h) Show(h.Row, h.Programme); };
         _nowList.SelectionChanged += (_, _) => { if (_nowList.SelectedItem is NowRow n) Show(n.Row, _data?.Schedule.Current(n.Row.Key, DateTime.UtcNow)); };
         _nowList.MouseRightButtonUp += (_, _) => { if (_nowList.SelectedItem is NowRow n) Menu(n.Row).IsOpen = true; };
-        _clock.Tick += (_, _) => { _grid.InvalidateVisual(); UpdateNow(); };
+        _results.MouseRightButtonUp += (_, _) => { if (_results.SelectedItem is Hit h) ProgrammeMenu(h.Row, h.Programme).IsOpen = true; };
+        _clock.Tick += (_, _) => { _grid.InvalidateVisual(); UpdateNow(); _watchlist?.Fill(); };
         _epg.Changed += Reload;
         Loaded += async (_, _) => { JumpNow(); _clock.Start(); Reload(); await Safe(() => _epg.Store.RefreshDueAsync(DateTime.UtcNow)); };
-        Closed += (_, _) => { _clock.Stop(); _typing.Stop(); _searching?.Cancel(); _epg.Changed -= Reload; };
+        Closed += (_, _) => { _clock.Stop(); _typing.Stop(); _searching?.Cancel(); _epg.Changed -= Reload;
+            _watchlist?.Dispose(); if (_reminders != null) _reminders.Changed -= RemindersChanged; };
     }
 
     private static void Add(Panel panel, string text, Action click)
@@ -147,6 +161,7 @@ public sealed class EpgGuideWindow : Window
         _filter.SelectedItem = choices.FirstOrDefault(c => c.Scope == old?.Scope && c.Key == old?.Key) ?? choices[0];
         _loading = false;
         Filter();
+        if (_pending is { } item) { _pending = null; ShowSaved(item); }
     });
 
     private void Filter()
@@ -226,6 +241,7 @@ public sealed class EpgGuideWindow : Window
 
     private void Show(GuideRow row, EpgProgramme? p)
     {
+        _shownDetails = (row, p);
         _details.Children.Clear();
         if (p == null) { Line("", row.Channel.DisplayTitle, 17); Line("", "Select a programme to see its details."); }
         else
@@ -247,6 +263,58 @@ public sealed class EpgGuideWindow : Window
         var live = p == null || p == _data?.Schedule.Current(row.Key, DateTime.UtcNow);
         if (live) Add(_details, "▶ Watch channel", () => Watch(row.Channel));
         Add(_details, "Channel details", () => Info(row));
+        if (p != null && Ref(row, p) is { } item)
+            foreach (var (label, action) in ReminderCommands(item)) Add(_details, label, action);
+    }
+
+    private ProgrammeRef? Ref(GuideRow row, EpgProgramme p) => row.Key is not { } k ? null
+        : new(k.SourceId, k.XmlTvId, row.Channel.Id, TitleOf(p), EpgProgramme.Pick(p.SubTitles, _grid.TextLanguage), p.Episode, p.StartUtc, p.StopUtc, row.Channel.DisplayTitle);
+
+    private IEnumerable<(string Label, Action Run)> ReminderCommands(ProgrammeRef p)
+    {
+        if (_reminders is not { } service) yield break;
+        var watch = service.Book.FindWatch(p.SourceId, p.XmlTvId, p.StartUtc);
+        if (watch == null) yield return ("Add to Watchlist", async () => await service.ChangeAsync(b => b.AddWatch(p, DateTime.UtcNow)));
+        else yield return ("Remove from Watchlist", async () => await service.ChangeAsync(b => b.RemoveWatch(watch.Id)));
+        var reminder = service.Book.FindReminders(p.SourceId, p.XmlTvId, p.StartUtc).FirstOrDefault(r => r.IsActive);
+        if (reminder != null) yield return ("Edit Reminder", async () => await Safe(() => ReminderDialog.EditAsync(service, reminder)));
+        if (p.StartUtc > DateTime.UtcNow) yield return (reminder == null ? "Remind Me" : "Add another reminder", async () => await Safe(() => ReminderDialog.CreateAsync(service, p)));
+        if (reminder != null) yield return ("View Reminder", service.Actions.ShowCenter);
+    }
+
+    private ContextMenu ProgrammeMenu(GuideRow row, EpgProgramme p)
+    {
+        var menu = new ContextMenu();
+        if (Ref(row, p) is { } item)
+            foreach (var (label, action) in ReminderCommands(item))
+            {
+                var m = new MenuItem { Header = label };
+                m.Click += (_, _) => action(); menu.Items.Add(m);
+            }
+        return menu;
+    }
+
+    private void RemindersChanged()
+    {
+        if (_shownDetails is { } d && _details.Children.Count > 0) Show(d.Row, d.Programme);
+    }
+
+    /// <summary>Shows a watchlist or reminder programme in the details panel, waiting for the guide to load if needed.</summary>
+    public void ShowSaved(ScheduledItem item)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        if (_data is not { } data) { _pending = item; return; }
+        bool OnChannel(GuideRow r) => r.Key is { } k && k.SourceId == item.SourceId && string.Equals(k.XmlTvId, item.XmlTvId, StringComparison.OrdinalIgnoreCase);
+        var row = data.Rows.FirstOrDefault(r => r.Channel.Id == item.IptvChannelId && OnChannel(r)) ?? data.Rows.FirstOrDefault(OnChannel);
+        var p = row == null ? null : data.Schedule.For(row.Key).FirstOrDefault(x => x.StartUtc == item.StartUtc);
+        if (row != null && p != null) { Show(row, p); return; }
+        _shownDetails = null;
+        _details.Children.Clear();
+        Line("", item.ProgrammeTitle, 17);
+        Line("Channel", item.ChannelTitle);
+        Line("Saved start", At(item.StartUtc));
+        Line("", "This programme is not in the current guide at its saved time.");
     }
 
     private void Watch(IptvChannel c)
@@ -262,6 +330,8 @@ public sealed class EpgGuideWindow : Window
         var menu = new ContextMenu();
         void Item(string header, Action click) { var m = new MenuItem { Header = header }; m.Click += (_, _) => click(); menu.Items.Add(m); }
         Item("Watch Channel", () => Watch(r.Channel));
+        if (_reminders != null && _data?.Schedule.Current(r.Key, DateTime.UtcNow) is { } now && Ref(r, now) is { } current)
+            foreach (var (label, action) in ReminderCommands(current)) Item(label + " (current programme)", action);
         Item("Channel Information", () => Info(r));
         Item("Show Current Programme", () => ShowProgramme(r.Channel.Id, false));
         Item("Show Next Programme", () => ShowProgramme(r.Channel.Id, true));
