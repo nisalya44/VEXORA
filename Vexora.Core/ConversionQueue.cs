@@ -176,7 +176,7 @@ public sealed class ConversionQueueService
                 string? why = !folderOk ? "The output folder does not exist."
                     : !File.Exists(source) ? "The file was not found."
                     : probe == null ? "Could not be read as media."
-                    : !ConversionPresets.Fits(preset, probe) ? (preset.Video ? "Has no video track." : "Has no audio track.")
+                    : !ConversionPresets.Fits(preset, probe) ? ConversionPresets.WhyNot(preset, probe)
                     : _jobs.Any(j => Active(j) && j.PresetId == preset.Id
                         && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase))

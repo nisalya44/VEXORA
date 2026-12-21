@@ -126,16 +126,41 @@ public class ConversionTests : IDisposable
         using (var p = System.Diagnostics.Process.Start(psi)!) await p.WaitForExitAsync();
         var presets = ConversionPresets.Available(await engine.GetCapabilitiesAsync(default));
         Assert.Equal(ConversionPresets.All.Count, presets.Count);
-        foreach (var preset in presets)
+        foreach (var preset in presets.Where(p => !p.FromAudio))     // audio-to-MP4 refuses a source that already has video
         {
             var r = await new ConversionService(engine).ConvertAsync(new(src, In(preset.Id + "-out" + preset.Extension), preset), null, default);
             Assert.Equal("Conversion completed.", r.Message);
         }
+        var refused = await new ConversionService(engine).ConvertAsync(new(src, In("v.mp4"), P("audio-mp4")), null, default);
+        Assert.Equal(ConversionState.Failed, refused.State);
+        var fromAudio = await new ConversionService(engine).ConvertAsync(new(In("mp3-out.mp3"), In("from-audio.mp4"), P("audio-mp4")), null, default);
+        Assert.Equal("Conversion completed.", fromAudio.Message);
         var bad = await new ConversionService(engine).ConvertAsync(new(Source("junk.mp4"), In("junk.mp3"), P("mp3")), null, default);
         Assert.Equal(ConversionState.Failed, bad.State);
         using var cts = new CancellationTokenSource(1);
         var cancelled = await new ConversionService(engine).ConvertAsync(new(src, In("c.mkv"), P("mkv")), null, cts.Token);
         Assert.Equal(ConversionState.Cancelled, cancelled.State);
         Assert.Equal(0, Parts());
+    }
+
+    [Fact] public void AudioToMp4OnlyFitsAudioOnlySources()
+    {
+        var p = P("audio-mp4");
+        Assert.True(ConversionPresets.Fits(p, new SourceProbe(false, true, null, 5, 5, "")));
+        Assert.True(ConversionPresets.Fits(p, new SourceProbe(false, true, null, 5, 5, "", true)));
+        Assert.False(ConversionPresets.Fits(p, new SourceProbe(true, true, 5, 5, 5, "")));
+        Assert.False(ConversionPresets.Fits(P("mp4"), new SourceProbe(false, true, null, 5, 5, "")));
+        Assert.Equal(5, new SourceProbe(false, true, null, 5, 5, "").Expected(p));
+    }
+
+    [Fact] public void AudioToMp4UsesCoverArtOrABlackScreen()
+    {
+        var cover = FfmpegEngine.Arguments("a.mp3", "o.vxpart", P("audio-mp4"), hasCover: true);
+        var black = FfmpegEngine.Arguments("a.mp3", "o.vxpart", P("audio-mp4"), hasCover: false);
+        Assert.Contains("-filter_complex", cover);
+        Assert.DoesNotContain("lavfi", cover);
+        Assert.Contains("lavfi", black);
+        Assert.DoesNotContain("-filter_complex", black);
+        Assert.Contains("-shortest", black);
     }
 }

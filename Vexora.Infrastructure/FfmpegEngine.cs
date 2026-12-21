@@ -48,14 +48,14 @@ public sealed class FfmpegEngine : IConversionEngine
             static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             static double? Seconds(JsonElement e) => double.TryParse(Text(e, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d > 0 ? d : null;
 
-            bool video = false, audio = false; double? vs = null, asec = null;
+            bool video = false, audio = false, cover = false; double? vs = null, asec = null;
             var parts = new List<string>();
             if (!doc.RootElement.TryGetProperty("streams", out var streams)) return null;
             foreach (var s in streams.EnumerateArray())
             {
                 var type = Text(s, "codec_type");
                 // Cover art is stored as a video stream; it is not video.
-                if (s.TryGetProperty("disposition", out var d) && d.TryGetProperty("attached_pic", out var pic) && pic.GetInt32() == 1) continue;
+                if (s.TryGetProperty("disposition", out var d) && d.TryGetProperty("attached_pic", out var pic) && pic.GetInt32() == 1) { cover |= type == "video"; continue; }
                 if (type == "video" && !video)
                 {
                     video = true; vs = Seconds(s);
@@ -66,18 +66,26 @@ public sealed class FfmpegEngine : IConversionEngine
             }
             double? total = doc.RootElement.TryGetProperty("format", out var f) ? Seconds(f) : null;
             if (!video && !audio) return null;
+            if (cover && !video) parts.Add("Cover art");
             if (total is { } t) parts.Add(TimeSpan.FromSeconds(t).ToString(@"hh\:mm\:ss"));
-            return new(video, audio, vs, asec, total, string.Join("  •  ", parts));
+            return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video);
         }
         catch (JsonException) { return null; }
     }
 
-    public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p)
+    public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file", "-i", "file:" + source };
-        if (p.Video) a.AddRange(new[] { "-map", "0:V:0" }); else a.Add("-vn");
-        a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
+        if (p.FromAudio)
+        {
+            // The picture is the cover art held on a loop, or a black screen; -shortest in the preset ends it with the audio.
+            if (hasCover) a.AddRange(new[] { "-filter_complex", "[0:v:0]loop=loop=-1:size=1,fps=2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]", "-map", "[v]" });
+            else a.AddRange(new[] { "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=2", "-map", "1:v:0", "-pix_fmt", "yuv420p" });
+            a.AddRange(new[] { "-map", "0:a:0", "-sn", "-dn" });
+        }
+        else if (p.Video) a.AddRange(new[] { "-map", "0:V:0" }); else a.Add("-vn");
+        if (!p.FromAudio) a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
         a.AddRange(p.Args);
         a.AddRange(new[] { "-f", p.Muxer, "-y", "file:" + tempOutput });   // -y only ever applies to our unique temp name
         return a;
@@ -86,7 +94,8 @@ public sealed class FfmpegEngine : IConversionEngine
     public async Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct)
     {
         double done = 0; double? speed = null;
-        var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset), line =>
+        bool cover = preset.FromAudio && (await ProbeAsync(source, ct).ConfigureAwait(false))?.HasCover == true;
+        var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover), line =>
         {
             ConversionRules.ReadProgressLine(line, ref done, ref speed, out bool end);
             if (end) progress(done, speed);
