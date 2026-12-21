@@ -3,13 +3,15 @@ namespace Vexora.Core;
 
 public enum QueueStatus { Queued, Running, Completed, Failed, Cancelled, Interrupted }
 
-/// <summary>One queued conversion. It holds a preset id only, never FFmpeg arguments.</summary>
+/// <summary>One queued conversion. It holds a preset id and typed settings, never FFmpeg arguments.</summary>
 public sealed record ConversionJob
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Source { get; init; } = "";
     public string Output { get; init; } = "";
     public string PresetId { get; init; } = "";
+    /// <summary>Snapshot taken when queued; null for jobs saved before profiles.</summary>
+    public EncodingSelection? Encoding { get; init; }
     public long SizeBytes { get; init; }
     public DateTime AddedUtc { get; init; }
     public DateTime? StartedUtc { get; init; }
@@ -153,7 +155,7 @@ public sealed class ConversionQueueService
         lock (_gate)
         {
             if (Claimed(r.Output)) return (null, "A queued job already writes to that file.");
-            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Overwrite = r.Overwrite,
+            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Overwrite = r.Overwrite,
                 SizeBytes = Size(r.Source), AddedUtc = DateTime.UtcNow };
             _jobs.Add(job);
             Save();
@@ -164,8 +166,10 @@ public sealed class ConversionQueueService
 
     /// <summary>Adds reviewed files. Each gets a unique output name; unsuitable and duplicate files are reported.</summary>
     public (int Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddBatch(
-        IEnumerable<(string Source, SourceProbe? Probe)> files, ConversionPreset preset, string folder)
+        IEnumerable<(string Source, SourceProbe? Probe)> files, ConversionPreset preset, string folder, EncodingSelection? encoding = null)
     {
+        if (encoding != null && EncodingRules.Validate(encoding.Settings) is { } invalid)
+            return (0, files.Select(f => (f.Source, invalid)).ToList());
         var rejected = new List<(string, string)>();
         int added = 0;
         bool folderOk = Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
@@ -183,7 +187,7 @@ public sealed class ConversionQueueService
                         ? "Already in the queue." : null;
                 if (why != null) { rejected.Add((source, why)); continue; }
                 var output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_converted", preset.Extension);
-                _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = preset.Id, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
+                _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = preset.Id, Encoding = encoding, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
                 added++;
             }
             if (added > 0) Save();
@@ -385,10 +389,11 @@ public sealed class ConversionQueueService
         {
             var preset = ConversionPresets.All.FirstOrDefault(p => p.Id == job.PresetId);
             if (preset == null) return new(ConversionState.Failed, "This format is no longer available in VEXORA.");
-            if (!ConversionPresets.Available(caps).Contains(preset))
+            bool custom = job.Encoding != null && EncodingRules.Applies(preset);   // the service checks these
+            if (!custom && !ConversionPresets.Available(caps).Contains(preset))
                 return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");
             var service = new ConversionService(engine, _freeBytes);
-            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite),
+            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding },
                 new Forward(p => Progressed?.Invoke(job.Id, p)), ct).ConfigureAwait(false);
         }
         catch (Exception ex) { return new(ConversionState.Failed, "Conversion failed. " + ex.Message); }

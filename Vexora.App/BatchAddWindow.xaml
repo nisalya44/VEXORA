@@ -10,6 +10,9 @@
     <StackPanel DockPanel.Dock="Bottom">
       <TextBlock Text="FORMAT" Style="{DynamicResource SectionLabel}" Margin="0,12,0,0"/>
       <ComboBox x:Name="Presets" Margin="0,4,0,10" SelectionChanged="PresetChanged"/>
+      <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
+        <ContentControl x:Name="EncodingHost" Focusable="False"/>
+      </ScrollViewer>
       <TextBlock Text="DESTINATION FOLDER" Style="{DynamicResource SectionLabel}"/>
       <DockPanel Margin="0,4,0,0">
         <Button DockPanel.Dock="Right" Content="Choose..." Style="{DynamicResource PillButton}" Click="BrowseFolder"/>

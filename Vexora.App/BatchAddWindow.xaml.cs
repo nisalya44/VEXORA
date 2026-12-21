@@ -26,11 +26,14 @@ public partial class BatchAddWindow : Window
     private readonly CancellationTokenSource _closed = new();
     private readonly SemaphoreSlim _reading = new(1, 1);
     private IConversionEngine? _engine;
+    private readonly EncodingPanel _encoding;
 
     public BatchAddWindow(ConversionHost host)
     {
         InitializeComponent();
         _host = host;
+        EncodingHost.Content = _encoding = new EncodingPanel(host);
+        Height = Math.Min(680, SystemParameters.WorkArea.Height);
         Files.ItemsSource = _items;
         Closed += (_, _) => _closed.Cancel();
         Loaded += async (_, _) =>
@@ -82,6 +85,7 @@ public partial class BatchAddWindow : Window
     private void Refresh()
     {
         var preset = Presets.SelectedItem as ConversionPreset;
+        _encoding.SetPreset(preset);
         int ready = 0, unread = 0;
         foreach (var i in _items)
         {
@@ -112,7 +116,8 @@ public partial class BatchAddWindow : Window
     private void AddFiles(object s, RoutedEventArgs e)
     {
         if (Presets.SelectedItem is not ConversionPreset preset) return;
-        var (added, rejected) = _host.Queue.AddBatch(_items.Select(i => (i.Path, i.Probe)).ToList(), preset, FolderBox.Text.Trim());
+        if (!_encoding.TryGet(out var encoding, out var problem)) { Status.Text = problem; return; }
+        var (added, rejected) = _host.Queue.AddBatch(_items.Select(i => (i.Path, i.Probe)).ToList(), preset, FolderBox.Text.Trim(), encoding);
         if (rejected.Count > 0)
         {
             var lines = rejected.Take(12).Select(r => $"{Path.GetFileName(r.Source)}: {r.Reason}");

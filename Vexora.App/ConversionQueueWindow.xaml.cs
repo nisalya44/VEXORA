@@ -14,7 +14,7 @@ public partial class ConversionQueueWindow : Window
         public string Position => position?.ToString() ?? "";
         public string Source => Path.GetFileName(Job.Source);
         public string Output => Path.GetFileName(Job.Output);
-        public string Format => Job.PresetId.ToUpperInvariant();
+        public string Format => Job.PresetId.ToUpperInvariant() + (Job.Encoding is { } e ? " · " + e.Name : "");
         public string Size => Job.SizeBytes > 0 ? $"{Job.SizeBytes / 1048576.0:N1} MB" : "";
         public string Message => Job.Message;
         public bool IsRunning => Job.Status == QueueStatus.Running;
