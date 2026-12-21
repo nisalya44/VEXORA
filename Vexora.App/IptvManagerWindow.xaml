@@ -73,6 +73,11 @@
      <TextBlock Style="{StaticResource Field}" Text="TV GUIDE"/><TextBlock x:Name="GuideText" TextWrapping="Wrap"/>
      <Button Style="{StaticResource PillButton}" Content="▶ Play Now" Click="Play" Margin="0,16,0,0"/>
      <Button Style="{StaticResource PillButton}" Content="★ Toggle favorite" Click="ToggleFavorite" Margin="0,6,0,0"/>
+     <ComboBox x:Name="RecLength" SelectedIndex="0" Margin="0,16,0,0"><ComboBoxItem Content="Until stopped" Tag="0"/><ComboBoxItem Content="15 min" Tag="15"/><ComboBoxItem Content="30 min" Tag="30"/><ComboBoxItem Content="60 min" Tag="60"/><ComboBoxItem Content="90 min" Tag="90"/><ComboBoxItem Content="120 min" Tag="120"/></ComboBox>
+     <Button Style="{StaticResource PillButton}" Content="⏺ Record Now" Click="RecordNow" Margin="0,6,0,0"/>
+     <Button Style="{StaticResource PillButton}" Content="⏹ Stop Recording" Click="StopRecording" Margin="0,6,0,0"/>
+     <Button Style="{StaticResource PillButton}" Content="Open recordings" Click="OpenRecordings" Margin="0,6,0,0"/>
+     <TextBlock x:Name="RecText" TextWrapping="Wrap" Margin="0,8,0,0"/>
     </StackPanel>
    </ScrollViewer>
   </Border>

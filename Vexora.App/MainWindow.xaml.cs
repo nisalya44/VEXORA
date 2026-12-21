@@ -14,6 +14,8 @@ namespace Vexora.App;
 public partial class MainWindow : Window
 {
     private readonly VlcPlayer _player = new();
+    private RecordingController? _recorder;
+    private RecordingController Recorder => _recorder ??= new RecordingController(_player.CreateRecordingEngine());
     private readonly SettingsService _settings;
     private readonly MainViewModel _vm;
     private readonly LibraryViewModel _lib;
@@ -87,8 +89,10 @@ public partial class MainWindow : Window
         guideTimer.Tick += (_, _) => RefreshGuides();
         Loaded += (_, _) => { guideTimer.Start(); RefreshGuides(); };
         Closed += (_, _) => guideTimer.Stop();
-        Closing += (_, _) =>
+        Closing += (_, e) =>
         {
+            if (_recorder?.Busy == true && MessageBox.Show(this, "A recording is running. Stop it and close VEXORA?", "VEXORA",
+                    MessageBoxButton.YesNo) != MessageBoxResult.Yes) { e.Cancel = true; return; }
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
@@ -102,6 +106,7 @@ public partial class MainWindow : Window
             _settings.Changed -= OnSettingsChanged;
             _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown(); _lib.FlushCache();
             _settings.Flush();                    // one last, serialised write of everything
+            _recorder?.Dispose();                 // before the shared LibVLC goes away
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };
     }
@@ -705,6 +710,7 @@ public partial class MainWindow : Window
         {
             _iptvWin = new IptvManagerWindow(new IptvManagerViewModel(Iptv), _vm, _mgr, Epg, OpenTvGuide) { Owner = this };
             _iptvWin.Closed += (_, _) => _iptvWin = null;
+            _iptvWin.AttachRecorder(Recorder);
             _iptvWin.Show();
         }
         else if (_iptvWin.WindowState == WindowState.Minimized) _iptvWin.WindowState = WindowState.Normal;
