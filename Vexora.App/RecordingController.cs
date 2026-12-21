@@ -19,10 +19,14 @@ public sealed class RecordingController : IRecorder, IDisposable
     public string Status { get; private set; } = "";
     public event Action? Changed;
     public int Session { get; private set; }
+    public string FilePath => _path;
+    public string Title { get; private set; } = "";
+    public DateTime StartedUtc => _started;
+    public RecordingSource Source { get; private set; }
     public bool TryStart(string url, string title)
     {
         if (Busy) return false;
-        Start(url, title, null);
+        Start(url, title, null, RecordingSource.Scheduled);      // only the scheduler uses TryStart
         return State == RecordingState.Recording;
     }
     public Task StopAsync() => Stop();
@@ -31,7 +35,7 @@ public sealed class RecordingController : IRecorder, IDisposable
 
     public RecordingController(IRecordingEngine engine) { _engine = engine; _timer.Tick += async (_, _) => await Tick(); }
 
-    public void Start(string url, string title, TimeSpan? limit)
+    public void Start(string url, string title, TimeSpan? limit, RecordingSource source = RecordingSource.Manual)
     {
         if (Busy) { Set(State, "A recording is already running. Stop it first."); return; }
         if (!MediaSource.IsNetwork(url)) { Set(State, "Only network streams can be recorded."); return; }
@@ -39,6 +43,7 @@ public sealed class RecordingController : IRecorder, IDisposable
         {
             Directory.CreateDirectory(Folder);
             if (Free() < MinStart) { Set(State, "Less than 1 GB free: recording not started."); return; }
+            Title = title; Source = source;
             _path = RecordingOutput.UniquePath(Folder, title, DateTime.Now);
             _started = _lastGrowth = DateTime.UtcNow; _limit = limit; _lastBytes = 0;
             if (!_engine.Start(url, _path)) { _engine.Stop(); Set(RecordingState.Failed, "The engine could not start recording."); return; }

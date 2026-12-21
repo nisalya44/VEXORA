@@ -76,6 +76,7 @@ public partial class MainWindow : Window
             SyncStartup(interactive: false);
             await _lib.LoadAsync();
         };
+        Loaded += (_, _) => _recordings ??= new RecordingLibraryService(_settings.DataDirectory, Recorder, () => _epg?.Recordings?.Scheduler);
         Loaded += (_, _) => { StartReminders(); Epg.Recordings ??= new RecordingSchedules(_settings.DataDirectory, Epg, Recorder); };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
@@ -99,6 +100,7 @@ public partial class MainWindow : Window
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
+            _recordingsWin?.Close();
             _epgWin?.Close();
             StopReminders();                      // also closes the pop-up, which would otherwise keep the app running
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
@@ -111,6 +113,7 @@ public partial class MainWindow : Window
             _settings.Flush();                    // one last, serialised write of everything
             _epg?.Recordings?.Dispose();
             _recorder?.Dispose();                 // before the shared LibVLC goes away
+            _recordings?.Dispose();               // after the recorder, so the final file size is saved
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };
     }
@@ -685,6 +688,21 @@ public partial class MainWindow : Window
 
     private EpgContext? _epg; private EpgGuideWindow? _epgWin;
     private EpgContext Epg => _epg ??= new EpgContext(new EpgStore(_settings.DataDirectory), Iptv);
+
+    private RecordingLibraryService? _recordings; private RecordingsWindow? _recordingsWin;
+
+    private void ShowRecordings(object s, RoutedEventArgs e)
+    {
+        if (_recordings == null) return;
+        if (_recordingsWin == null)
+        {
+            _recordingsWin = new RecordingsWindow(_recordings, _vm) { Owner = this };
+            _recordingsWin.Closed += (_, _) => _recordingsWin = null;
+            _recordingsWin.Show();
+        }
+        else if (_recordingsWin.WindowState == WindowState.Minimized) _recordingsWin.WindowState = WindowState.Normal;
+        _recordingsWin.Activate();
+    }
 
     private void ShowTvGuide(object s, RoutedEventArgs e) => OpenTvGuide();
 
