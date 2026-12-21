@@ -37,6 +37,7 @@ public partial class IptvManagerViewModel : ObservableObject
     [ObservableProperty] private string status = "";
 
     public IReadOnlyList<IptvPlaylist> Playlists => _playlists;
+    public event Action? Reloaded;
 
     partial void OnSelectedNavChanged(IptvNav? value) { if (!_rebuilding) Filter(); }
     partial void OnSortChanged(int value) => Filter();
@@ -59,6 +60,7 @@ public partial class IptvManagerViewModel : ObservableObject
         SelectedNav = list.FirstOrDefault(n => !n.IsHeader && n.Scope == old?.Scope && n.Key == old?.Key) ?? list[0];
         _rebuilding = false;
         Filter();
+        Reloaded?.Invoke();
     }
 
     public void Filter()

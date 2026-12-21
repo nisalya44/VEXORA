@@ -39,6 +39,7 @@
      <ComboBox x:Name="SortBox" Width="160" Margin="8,0" SelectedIndex="{Binding Sort}">
       <ComboBoxItem Content="Channel number"/><ComboBoxItem Content="Name A–Z"/><ComboBoxItem Content="Name Z–A"/><ComboBoxItem Content="Group"/><ComboBoxItem Content="Recently played"/>
      </ComboBox>
+     <Button Style="{StaticResource PillButton}" Content="TV Guide" Click="OpenGuide" Margin="0,0,6,0"/>
      <Button x:Name="ViewBtn" Style="{StaticResource PillButton}" Content="Grid view" Click="ToggleView"/>
     </StackPanel>
     <Button DockPanel.Dock="Left" Style="{StaticResource PillButton}" Content="Import..." Click="Import"/>
@@ -68,6 +69,7 @@
      <TextBlock Style="{StaticResource Field}" Text="LOGO"/><TextBlock Text="{Binding Logo}" TextWrapping="Wrap"/>
      <TextBlock Style="{StaticResource Field}" Text="FAVORITE"/><TextBlock Text="{Binding Favorite}"/>
      <TextBlock Style="{StaticResource Field}" Text="TAGS"/><TextBlock Text="{Binding Tags}" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="TV GUIDE"/><TextBlock x:Name="GuideText" TextWrapping="Wrap"/>
      <Button Style="{StaticResource PillButton}" Content="▶ Play Now" Click="Play" Margin="0,16,0,0"/>
      <Button Style="{StaticResource PillButton}" Content="★ Toggle favorite" Click="ToggleFavorite" Margin="0,6,0,0"/>
     </StackPanel>
@@ -90,6 +92,12 @@
      <MenuItem Header="Copy Safe URL" Click="CopySafeUrl"/>
      <Separator/>
      <MenuItem Header="Remove from Catalogue" Click="RemoveChannels"/>
+     <Separator/>
+     <MenuItem Header="Open TV Guide" Click="OpenGuide"/>
+     <MenuItem Header="View Current Programme" Click="CurrentProgramme"/>
+     <MenuItem Header="View Next Programme" Click="NextProgramme"/>
+     <MenuItem Header="Manage EPG Sources..." Click="GuideSources"/>
+     <MenuItem Header="Manage Channel Mapping..." Click="GuideMapping"/>
     </ContextMenu>
    </ListBox.ContextMenu>
   </ListBox>

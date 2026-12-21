@@ -82,11 +82,16 @@ public partial class MainWindow : Window
         Video.SizeChanged += (_, _) => { if (!_nudging) { _surfaceTimer.Stop(); _surfaceTimer.Start(); } };
         _surfaceTimer.Tick += (_, _) => { _surfaceTimer.Stop(); RefreshVideoSurface(); };
         _vm.Opened += RecordIptvPlay;
+        var guideTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        guideTimer.Tick += (_, _) => RefreshGuides();
+        Loaded += (_, _) => { guideTimer.Start(); RefreshGuides(); };
+        Closed += (_, _) => guideTimer.Stop();
         Closing += (_, _) =>
         {
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
+            _epgWin?.Close();
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
             CaptureSession();
         };
@@ -667,11 +672,36 @@ public partial class MainWindow : Window
     }
     private IptvStore Iptv => _iptvStore ??= new IptvStore(_settings.DataDirectory);
 
+    private EpgContext? _epg; private EpgGuideWindow? _epgWin;
+    private EpgContext Epg => _epg ??= new EpgContext(new EpgStore(_settings.DataDirectory), Iptv);
+
+    private void ShowTvGuide(object s, RoutedEventArgs e) => OpenTvGuide();
+
+    private EpgGuideWindow OpenTvGuide()
+    {
+        if (_epgWin == null)
+        {
+            _epgWin = new EpgGuideWindow(Epg, _vm) { Owner = this };
+            _epgWin.Closed += (_, _) => _epgWin = null;
+            _epgWin.Show();
+        }
+        else if (_epgWin.WindowState == WindowState.Minimized) _epgWin.WindowState = WindowState.Normal;
+        _epgWin.Activate();
+        return _epgWin;
+    }
+
+    /// <summary>Opt-in scheduled refreshes and changed local guide files. Does nothing without configured sources.</summary>
+    private async void RefreshGuides()
+    {
+        try { if (Directory.Exists(Path.Combine(_settings.DataDirectory, "epg"))) await Epg.Store.RefreshDueAsync(DateTime.UtcNow); }
+        catch (Exception) { /* each source records its own result */ }
+    }
+
     private void ShowIptvManager(object s, RoutedEventArgs e)
     {
         if (_iptvWin == null)
         {
-            _iptvWin = new IptvManagerWindow(new IptvManagerViewModel(Iptv), _vm, _mgr) { Owner = this };
+            _iptvWin = new IptvManagerWindow(new IptvManagerViewModel(Iptv), _vm, _mgr, Epg, OpenTvGuide) { Owner = this };
             _iptvWin.Closed += (_, _) => _iptvWin = null;
             _iptvWin.Show();
         }
