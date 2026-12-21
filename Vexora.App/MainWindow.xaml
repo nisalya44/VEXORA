@@ -12,6 +12,7 @@
     <MenuItem Header="Open Multiple Files..." Click="OpenFiles"/>
     <MenuItem Header="Open Folder..." Click="OpenFolder"/>
     <MenuItem Header="Open Network Stream..." Click="OpenNetworkStream"/>
+    <MenuItem Header="IPTV Channel Manager..." Click="ShowIptvManager"/>
     <MenuItem x:Name="RecentMenu" Header="Open Recent Media" SubmenuOpened="RecentOpened"><MenuItem Header="(empty)" IsEnabled="False"/></MenuItem>
     <Separator/><MenuItem Header="Quit" Click="Quit"/>
    </MenuItem>

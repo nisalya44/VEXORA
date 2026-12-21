@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private readonly ShortcutMap _keys = new();
     private readonly ScreenshotStore _shotStore = new();
     private readonly ScreenshotCaptureService _shots;
+    private IptvStore? _iptvStore; private IptvManagerWindow? _iptvWin;
     private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private ScreenshotManagerWindow? _shotWin; private readonly ThumbnailCache _thumbs = new(); private MediaInspectionService? _inspect;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
@@ -80,10 +81,12 @@ public partial class MainWindow : Window
         Overlay.Loaded += (_, _) => Overlay.Focus();
         Video.SizeChanged += (_, _) => { if (!_nudging) { _surfaceTimer.Stop(); _surfaceTimer.Start(); } };
         _surfaceTimer.Tick += (_, _) => { _surfaceTimer.Stop(); RefreshVideoSurface(); };
+        _vm.Opened += RecordIptvPlay;
         Closing += (_, _) =>
         {
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
+            _iptvWin?.Close();
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
             CaptureSession();
         };
@@ -662,6 +665,31 @@ public partial class MainWindow : Window
         }
         finally { _capturing = false; }
     }
+    private IptvStore Iptv => _iptvStore ??= new IptvStore(_settings.DataDirectory);
+
+    private void ShowIptvManager(object s, RoutedEventArgs e)
+    {
+        if (_iptvWin == null)
+        {
+            _iptvWin = new IptvManagerWindow(new IptvManagerViewModel(Iptv), _vm, _mgr) { Owner = this };
+            _iptvWin.Closed += (_, _) => _iptvWin = null;
+            _iptvWin.Show();
+        }
+        else if (_iptvWin.WindowState == WindowState.Minimized) _iptvWin.WindowState = WindowState.Normal;
+        _iptvWin.Activate();
+    }
+
+    /// <summary>Feeds "Recently Played", however the channel was started (manager, playlist or queue).</summary>
+    private async void RecordIptvPlay(string source)
+    {
+        try
+        {
+            bool changed = await Iptv.UpdateAsync(c => { c.MarkPlayed(source, DateTime.UtcNow); return c.Dirty; });
+            if (changed && _iptvWin != null) await _iptvWin.ReloadAsync();
+        }
+        catch { /* history is optional and must never interrupt playback */ }
+    }
+
     /// <summary>Opens (or brings forward) the Screenshot Manager. Opening it changes nothing about playback.</summary>
     private void ShowScreenshotManager(object? s, RoutedEventArgs? e)
     {
