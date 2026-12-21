@@ -49,6 +49,9 @@ public class AppSettings
     public ShortcutSettings Shortcuts { get; set; } = new();
     public SessionState Session { get; set; } = new();
 
+    // Phase 4E
+    public ReminderSettings Reminders { get; set; } = new();
+
     // Phase 3A
     public VideoSettings Video { get; set; } = new();
 
@@ -77,6 +80,7 @@ public class AppSettings
         Shortcuts = (Shortcuts ?? new()).Sanitize();
         Session = (Session ?? new()).Sanitize();
         Video = (Video ?? new()).Sanitize();
+        Reminders = (Reminders ?? new()).Sanitize();
 
         // Migration: a Phase 2D file has no version and none of the new sections; they simply keep their defaults.
         if (SchemaVersion < CurrentVersion) SchemaVersion = CurrentVersion;
@@ -91,7 +95,7 @@ public class AppSettings
     public void ApplyPreferences(AppSettings o)
     {
         General = o.General; Appearance = o.Appearance; Playback = o.Playback; Library = o.Library; Playlist = o.Playlist; Shortcuts = o.Shortcuts;
-        Eq = o.Eq; Subtitle = o.Subtitle; AudioDevice = o.AudioDevice; Video = o.Video;
+        Eq = o.Eq; Subtitle = o.Subtitle; AudioDevice = o.AudioDevice; Video = o.Video; Reminders = o.Reminders;
     }
 
     private static float Clean(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0 : Math.Clamp(v, -20f, 20f);

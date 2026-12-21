@@ -122,6 +122,25 @@ public sealed class LibrarySettings
     }
 }
 
+public sealed class ReminderSettings
+{
+    public bool Enabled { get; set; } = true;
+    public bool InAppNotifications { get; set; } = true;
+    public int DefaultLeadMinutes { get; set; } = 10;
+    public int MissedGraceMinutes { get; set; } = 10;
+    public int RetentionDays { get; set; } = 30;          // 0 = keep old reminders
+    public int MaxActive { get; set; } = 200;
+
+    public ReminderSettings Sanitize()
+    {
+        DefaultLeadMinutes = Math.Clamp(DefaultLeadMinutes, 0, ProgrammeBook.MaxLeadMinutes);
+        MissedGraceMinutes = Math.Clamp(MissedGraceMinutes, 1, 120);
+        RetentionDays = Math.Clamp(RetentionDays, 0, 365);
+        MaxActive = Math.Clamp(MaxActive, 10, 1000);
+        return this;
+    }
+}
+
 public sealed class PlaylistSettings
 {
     public int OpenPanelBehavior { get; set; }        // 0 leave as is, 1 show when several files are opened, 2 always show
@@ -550,7 +569,8 @@ public static class PreferencesBackup
         public EqSettings? Eq { get; set; }
         public SubtitleStyle? Subtitle { get; set; }
         public string? AudioDevice { get; set; }
-        public VideoSettings? Video { get; set; }          // Phase 3A; absent in older backups
+        public VideoSettings? Video { get; set; }
+        public ReminderSettings? Reminders { get; set; }          // Phase 3A; absent in older backups
     }
 
     public sealed class Envelope
@@ -571,7 +591,7 @@ public static class PreferencesBackup
         Preferences = new Payload
         {
             General = s.General, Appearance = s.Appearance, Playback = s.Playback, Library = s.Library, Playlist = s.Playlist,
-            Shortcuts = s.Shortcuts, Eq = s.Eq, Subtitle = s.Subtitle, AudioDevice = s.AudioDevice, Video = s.Video
+            Shortcuts = s.Shortcuts, Eq = s.Eq, Subtitle = s.Subtitle, AudioDevice = s.AudioDevice, Video = s.Video, Reminders = s.Reminders
         }
     }, Opt);
 
@@ -605,6 +625,7 @@ public static class PreferencesBackup
         if (p.Eq != null) s.Eq = p.Eq;
         if (p.Subtitle != null) s.Subtitle = p.Subtitle;
         if (p.Video != null) s.Video = p.Video;
+        if (p.Reminders != null) s.Reminders = p.Reminders;
         if (p.Eq != null || p.Subtitle != null) s.AudioDevice = p.AudioDevice;   // a full export carries the output device too
 
         string before = JsonSerializer.Serialize(s, Opt);
