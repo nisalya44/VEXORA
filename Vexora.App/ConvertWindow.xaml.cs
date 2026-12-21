@@ -19,12 +19,19 @@ public partial class ConvertWindow : Window
     private CancellationTokenSource? _probeCts;
     private string? _jobId;
     private string? _finished;
+    private readonly EncodingPanel _encoding;
 
     public ConvertWindow(ConversionHost host, Action openQueue, string? source)
     {
         InitializeComponent();
         _host = host;
         _openQueue = openQueue;
+        EncodingHost.Content = _encoding = new EncodingPanel(host);
+        MaxHeight = SystemParameters.WorkArea.Height;
+        // Scroll rather than run off screen when Advanced settings is open.
+        var body = (UIElement)Content;
+        Content = null;
+        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body };
         _host.Queue.Changed += QueueChanged;
         _host.Queue.Progressed += QueueProgressed;
         Closed += (_, _) => { _host.Queue.Changed -= QueueChanged; _host.Queue.Progressed -= QueueProgressed; };
@@ -80,6 +87,7 @@ public partial class ConvertWindow : Window
         var list = _probe == null ? _available : _available.Where(p => ConversionPresets.Fits(p, _probe)).ToList();
         Presets.ItemsSource = list;
         Presets.SelectedItem = list.FirstOrDefault(p => p.Id == keep) ?? list.FirstOrDefault();
+        _encoding.SetPreset(Presets.SelectedItem as ConversionPreset);
         UpdateDestination();
     }
 
@@ -100,7 +108,11 @@ public partial class ConvertWindow : Window
         QueueButton.IsEnabled = StartButton.IsEnabled;
     }
 
-    private void PresetChanged(object s, SelectionChangedEventArgs e) => UpdateDestination();
+    private void PresetChanged(object s, SelectionChangedEventArgs e)
+    {
+        _encoding?.SetPreset(Presets.SelectedItem as ConversionPreset);
+        UpdateDestination();
+    }
     private void OutputChanged(object s, TextChangedEventArgs e) => UpdateDestination();
 
     private async void BrowseSource(object s, RoutedEventArgs e)
@@ -139,7 +151,8 @@ public partial class ConvertWindow : Window
     private void Submit(bool runNow)
     {
         if (Busy || _engine == null || Presets.SelectedItem is not ConversionPreset preset || OutputPath() is not { } output) return;
-        var request = new ConversionRequest(SourceBox.Text, output, preset);
+        if (!_encoding.TryGet(out var encoding, out var problem)) { Status.Text = problem; return; }
+        var request = new ConversionRequest(SourceBox.Text, output, preset) { Encoding = encoding };
         if (File.Exists(output) && !ConversionRules.SameFile(request.Source, output))
         {
             if (MessageBox.Show(this, $"{Path.GetFileName(output)} already exists. Replace it?", "Convert / Save",

@@ -10,8 +10,13 @@ public sealed class ConversionHost
     private readonly ProbeCache _probes = new();
     public ConversionQueueService Queue { get; }
 
+    public EncodingProfileService Profiles { get; }
+    /// <summary>What the last <see cref="LoadAsync"/> found.</summary>
+    public EngineCapabilities Capabilities { get; private set; } = new(new HashSet<string>(), new HashSet<string>());
+
     public ConversionHost(string dataDirectory)
     {
+        Profiles = new EncodingProfileService(new EncodingProfileStore(dataDirectory));
         _enginePathFile = Path.Combine(dataDirectory, "ffmpeg-path.txt");
         Queue = new ConversionQueueService(new ConversionQueueStore(dataDirectory), () => Find() is { } f ? _probes.Wrap(f) : null);
     }
@@ -28,7 +33,8 @@ public sealed class ConversionHost
     {
         var found = Find();
         if (found == null) return (null, "", Array.Empty<ConversionPreset>());
-        var presets = ConversionPresets.Available(await found.GetCapabilitiesAsync(CancellationToken.None));
+        Capabilities = await found.GetCapabilitiesAsync(CancellationToken.None);
+        var presets = ConversionPresets.Available(Capabilities);
         return (_probes.Wrap(found), found.Location, presets);
     }
 

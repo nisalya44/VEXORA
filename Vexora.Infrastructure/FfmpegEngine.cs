@@ -35,7 +35,30 @@ public sealed class FfmpegEngine : IConversionEngine
         static HashSet<string> Names(string text) => text.Split('\n')
             .Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .Where(p => p.Length > 1).Select(p => p[1]).ToHashSet();
-        return new(Names(encoders.Out), Names(muxers.Out));
+        var names = Names(encoders.Out);
+        var working = new HashSet<string>();
+        foreach (var e in Encoders.Hardware.Where(names.Contains))
+            if (await InitialisesAsync(e, ct).ConfigureAwait(false)) working.Add(e);
+        return new(names, Names(muxers.Out)) { Hardware = working };
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Tested = new();
+
+    /// <summary>Encodes a few black frames. Cached until VEXORA restarts or FFmpeg is replaced.</summary>
+    private async Task<bool> InitialisesAsync(string encoder, CancellationToken ct)
+    {
+        var key = $"{_ffmpeg}|{File.GetLastWriteTimeUtc(_ffmpeg).Ticks}|{encoder}";
+        if (Tested.TryGetValue(key, out var known)) return known;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        bool ok;
+        try
+        {
+            ok = (await RunAsync(_ffmpeg, new[] { "-hide_banner", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30",
+                "-frames:v", "5", "-c:v", encoder, "-pix_fmt", encoder.EndsWith("_qsv") ? "nv12" : "yuv420p", "-f", "null", "-" }, null, limit.Token).ConfigureAwait(false)).Code == 0;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { ok = false; }
+        return Tested[key] = ok;
     }
 
     public async Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct)

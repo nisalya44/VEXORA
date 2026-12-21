@@ -12,6 +12,7 @@
       <TextBlock x:Name="SourceInfo" Foreground="{DynamicResource Muted}" Margin="0,4,0,12" TextWrapping="Wrap"/>
       <TextBlock Text="FORMAT" Style="{DynamicResource SectionLabel}"/>
       <ComboBox x:Name="Presets" Margin="0,4,0,12" SelectionChanged="PresetChanged"/>
+      <ContentControl x:Name="EncodingHost" Margin="0,0,0,12" Focusable="False"/>
       <TextBlock Text="OUTPUT FOLDER" Style="{DynamicResource SectionLabel}"/>
       <DockPanel Margin="0,4,0,12">
         <Button DockPanel.Dock="Right" Content="Choose..." Style="{DynamicResource PillButton}" Click="BrowseFolder"/>

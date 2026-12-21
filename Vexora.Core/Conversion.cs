@@ -13,7 +13,11 @@ public sealed record ConversionPreset(
     public override string ToString() => Name;
 }
 
-public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnlySet<string> Muxers);
+public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnlySet<string> Muxers)
+{
+    /// <summary>Hardware encoders that actually initialised, not merely ones FFmpeg lists.</summary>
+    public IReadOnlySet<string> Hardware { get; init; } = new HashSet<string>();
+}
 
 public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary, bool HasCover = false)
 {
@@ -27,7 +31,11 @@ public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeco
 }
 
 public sealed record ConversionProgress(ConversionState State, double? Percent = null, double ProcessedSeconds = 0, double? Speed = null, TimeSpan? Eta = null);
-public sealed record ConversionRequest(string Source, string Output, ConversionPreset Preset, bool Overwrite = false);
+public sealed record ConversionRequest(string Source, string Output, ConversionPreset Preset, bool Overwrite = false)
+{
+    /// <summary>Null means the preset's own fixed arguments, as before profiles existed.</summary>
+    public EncodingSelection? Encoding { get; init; }
+}
 public sealed record ConversionResult(ConversionState State, string Message);
 public sealed record EngineResult(bool Success, string Error);
 
@@ -103,6 +111,7 @@ public static class ConversionRules
                 || Path.GetFileNameWithoutExtension(name).Trim(' ', '.').Length == 0) return "The output file name is not valid.";
             if (!string.Equals(Path.GetExtension(r.Output), r.Preset.Extension, StringComparison.OrdinalIgnoreCase))
                 return $"The output file must end in {r.Preset.Extension}.";
+            if (r.Encoding != null && EncodingRules.Validate(r.Encoding.Settings) is { } bad) return bad;
             if (SameFile(r.Source, r.Output)) return "The output cannot be the source file.";
             if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(r.Output)))) return "The output folder does not exist.";
             if (Directory.Exists(r.Output)) return "The output name is an existing folder.";
@@ -200,6 +209,18 @@ public sealed class ConversionService
             if (!ConversionPresets.Fits(r.Preset, source))
                 return End(ConversionState.Failed, ConversionPresets.WhyNot(r.Preset, source));
 
+            // One attempt normally; with "prefer hardware", each working encoder and then software.
+            var attempts = new List<(ConversionPreset Preset, string? Encoder)>();
+            if (r.Encoding is { } chosen && EncodingRules.Applies(r.Preset))
+            {
+                var caps = await _engine.GetCapabilitiesAsync(ct).ConfigureAwait(false);
+                if (Encoders.WhyUnavailable(r.Preset, chosen.Settings, caps) is { } why) return End(ConversionState.Failed, why);
+                if (EncodingRules.VideoApplies(r.Preset))
+                    foreach (var e in Encoders.Candidates(chosen.Settings, caps)) attempts.Add((EncodingArguments.Apply(r.Preset, chosen.Settings, e), e));
+                else attempts.Add((EncodingArguments.Apply(r.Preset, chosen.Settings, null), null));
+            }
+            else attempts.Add((r.Preset, null));
+
             var folder = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
             long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Expected(r.Preset), r.Preset);
             if (_freeBytes(folder) is { } free && free < need)
@@ -208,9 +229,19 @@ public sealed class ConversionService
             temp = ConversionRules.TempPath(r.Output);
             double? expected = source.Expected(r.Preset);
             Move(ConversionState.Converting);
-            var run = await _engine.RunAsync(r.Source, temp, r.Preset,
-                (done, speed) => progress?.Report(ConversionRules.Progress(done, speed, expected)), ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
+            EngineResult run = new(false, "");
+            string? used = null;
+            int tried = 0;
+            foreach (var (preset, encoder) in attempts)
+            {
+                tried++;
+                used = encoder;
+                run = await _engine.RunAsync(r.Source, temp, preset,
+                    (done, speed) => progress?.Report(ConversionRules.Progress(done, speed, expected)), ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (run.Success) break;
+                Delete(temp);
+            }
             if (!run.Success) return End(ConversionState.Failed, "Conversion failed. " + run.Error);
 
             Move(ConversionState.Validating);
@@ -224,7 +255,8 @@ public sealed class ConversionService
             ct.ThrowIfCancellationRequested();
             File.Move(temp, r.Output, r.Overwrite);   // without Overwrite this throws if a file appeared meanwhile
             temp = null;
-            return End(ConversionState.Completed, "Conversion completed.");
+            return End(ConversionState.Completed, used == null ? "Conversion completed."
+                : $"Conversion completed with {used}." + (tried > 1 ? " An earlier hardware attempt failed, so this is the fallback." : ""));
         }
         catch (OperationCanceledException) { return End(ConversionState.Cancelled, "Conversion cancelled."); }
         catch (Exception ex) { return End(ConversionState.Failed, "Conversion failed. " + ex.Message); }
