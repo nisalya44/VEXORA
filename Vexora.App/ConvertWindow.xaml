@@ -26,6 +26,7 @@
     <TextBlock x:Name="Status" Margin="0,8,0,0" TextWrapping="Wrap"/>
     <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
       <Button x:Name="EngineButton" Content="Locate FFmpeg..." Style="{DynamicResource PillButton}" Click="LocateEngine"/>
+      <Button Content="Extract audio tracks..." Style="{DynamicResource PillButton}" Click="ExtractAudio"/>
       <Button Content="Add several files..." Style="{DynamicResource PillButton}" Click="AddSeveral"/>
       <Button Content="Open queue" Style="{DynamicResource PillButton}" Click="OpenQueue"/>
       <Button x:Name="FolderButton" Content="Open output folder" Style="{DynamicResource PillButton}" Click="OpenOutputFolder" Visibility="Collapsed"/>

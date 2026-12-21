@@ -10,6 +10,10 @@ public sealed record ConversionPreset(
     /// <summary>A video made from an audio-only source: its cover art if it has one, otherwise a black screen.</summary>
     public bool FromAudio { get; init; }
     public bool IsCopy => Encoders.Count == 0;
+    /// <summary>Set for one extraction: the absolute stream to take. Null maps the first audio stream.</summary>
+    public int? AudioStream { get; init; }
+    /// <summary>Embedded artwork to copy into an audio output.</summary>
+    public int? CoverStream { get; init; }
     public override string ToString() => Name;
 }
 
@@ -21,6 +25,11 @@ public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnly
 
 public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary, bool HasCover = false)
 {
+    public IReadOnlyList<AudioTrackInfo> AudioTracks { get; init; } = Array.Empty<AudioTrackInfo>();
+    public IReadOnlyDictionary<string, string> Tags { get; init; } = new Dictionary<string, string>();
+    public int? CoverIndex { get; init; }
+    public string? CoverCodec { get; init; }
+
     /// <summary>How long the output of a preset should be, or null when the source does not say.</summary>
     public double? Expected(ConversionPreset p)
     {
@@ -35,6 +44,8 @@ public sealed record ConversionRequest(string Source, string Output, ConversionP
 {
     /// <summary>Null means the preset's own fixed arguments, as before profiles existed.</summary>
     public EncodingSelection? Encoding { get; init; }
+    /// <summary>Null for every conversion that is not an audio track extraction.</summary>
+    public AudioExportSettings? Audio { get; init; }
 }
 public sealed record ConversionResult(ConversionState State, string Message);
 public sealed record EngineResult(bool Success, string Error);
@@ -68,6 +79,9 @@ public static class ConversionPresets
         AudioPreset("m4a", "M4A audio (AAC 192 kbps)", ".m4a", "ipod", "aac", "-b:a", "192k"),
         AudioPreset("wav", "WAV audio (16-bit PCM)", ".wav", "wav", "pcm_s16le", "-rf64", "auto"),
         AudioPreset("flac", "FLAC audio (lossless)", ".flac", "flac", "flac"),
+        AudioPreset("opus", "Opus audio (128 kbps)", ".opus", "opus", "libopus", "-b:a", "128k"),
+        AudioPreset("ogg", "OGG Vorbis audio (192 kbps)", ".ogg", "ogg", "libvorbis", "-b:a", "192k"),
+        AudioPreset("aac", "AAC audio (ADTS, 192 kbps)", ".aac", "adts", "aac", "-b:a", "192k"),
         new ConversionPreset("audio-mp4", "MP4 video from audio (cover art or black screen)", ".mp4", "mp4", true, true, new[] { "libx264", "aac" },
             new[] { "-c:v", "libx264", "-tune", "stillimage", "-preset", "veryfast", "-crf", "23", "-g", "8", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart" }) { FromAudio = true },
     };
@@ -112,6 +126,7 @@ public static class ConversionRules
             if (!string.Equals(Path.GetExtension(r.Output), r.Preset.Extension, StringComparison.OrdinalIgnoreCase))
                 return $"The output file must end in {r.Preset.Extension}.";
             if (r.Encoding != null && EncodingRules.Validate(r.Encoding.Settings) is { } bad) return bad;
+            if (r.Audio != null && AudioRules.Validate(r.Audio, r.Preset) is { } badAudio) return badAudio;
             if (SameFile(r.Source, r.Output)) return "The output cannot be the source file.";
             if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(r.Output)))) return "The output folder does not exist.";
             if (Directory.Exists(r.Output)) return "The output name is an existing folder.";
@@ -209,6 +224,14 @@ public sealed class ConversionService
             if (!ConversionPresets.Fits(r.Preset, source))
                 return End(ConversionState.Failed, ConversionPresets.WhyNot(r.Preset, source));
 
+            AudioTrackInfo? track = null;
+            if (r.Audio?.Track is { } pick)
+            {
+                track = source.AudioTracks.FirstOrDefault(t => t.Index == pick.Index);
+                if (track == null || !pick.Matches(track))
+                    return End(ConversionState.Failed, "The chosen audio track is no longer there. The file changed; add it again.");
+            }
+
             // One attempt normally; with "prefer hardware", each working encoder and then software.
             var attempts = new List<(ConversionPreset Preset, string? Encoder)>();
             if (r.Encoding is { } chosen && EncodingRules.Applies(r.Preset))
@@ -221,13 +244,24 @@ public sealed class ConversionService
             }
             else attempts.Add((r.Preset, null));
 
+            var notes = new List<string>();
+            // New formats are fitted to the source even from Convert / Save; older ones are left exactly as before.
+            if (r.Audio != null || r.Preset.Id is "opus" or "ogg" or "aac")
+            {
+                var plan = AudioRules.Plan(attempts[0].Preset, r.Audio, track ?? source.AudioTracks.FirstOrDefault(), source,
+                    strict: r.Audio != null && r.Encoding != null);
+                if (plan.Error != null) return End(ConversionState.Failed, plan.Error);
+                attempts[0] = (plan.Preset, attempts[0].Encoder);
+                notes.AddRange(plan.Notes);
+            }
+
             var folder = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
-            long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Expected(r.Preset), r.Preset);
+            long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, track?.Seconds ?? source.Expected(r.Preset), r.Preset);
             if (_freeBytes(folder) is { } free && free < need)
                 return End(ConversionState.Failed, $"Not enough disk space: about {need / 1048576:N0} MB needed, {free / 1048576:N0} MB free.");
 
             temp = ConversionRules.TempPath(r.Output);
-            double? expected = source.Expected(r.Preset);
+            double? expected = track == null ? source.Expected(r.Preset) : track.Seconds ?? source.Seconds;
             Move(ConversionState.Converting);
             EngineResult run = new(false, "");
             string? used = null;
@@ -249,14 +283,23 @@ public sealed class ConversionService
             var result = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
             if (result == null || (r.Preset.Video && !result.HasVideo) || (r.Preset.Audio && source.HasAudio && !result.HasAudio))
                 return End(ConversionState.Failed, "The output is missing tracks or cannot be read.");
-            if (expected is > 0 && result.Seconds is { } got && got < expected - Math.Max(2, expected.Value * 0.02))
+            // A track without its own length cannot be judged against the whole file's.
+            if ((track == null || track.Seconds != null) && expected is > 0 && result.Seconds is { } got && got < expected - Math.Max(2, expected.Value * 0.02))
                 return End(ConversionState.Failed, $"The output is incomplete ({got:0}s of {expected:0}s). The source may be damaged.");
+
+            if (track != null)
+            {
+                if (r.Audio!.KeepMetadata && AudioRules.MissingTags(source, track, result) is { Count: > 0 } lost)
+                    notes.Add("Metadata not kept: " + string.Join(", ", lost) + ".");
+                if (attempts[0].Preset.CoverStream != null && !result.HasCover) notes.Add("Cover art was not kept.");
+            }
 
             ct.ThrowIfCancellationRequested();
             File.Move(temp, r.Output, r.Overwrite);   // without Overwrite this throws if a file appeared meanwhile
             temp = null;
-            return End(ConversionState.Completed, used == null ? "Conversion completed."
-                : $"Conversion completed with {used}." + (tried > 1 ? " An earlier hardware attempt failed, so this is the fallback." : ""));
+            var done = used == null ? "Conversion completed."
+                : $"Conversion completed with {used}." + (tried > 1 ? " An earlier hardware attempt failed, so this is the fallback." : "");
+            return End(ConversionState.Completed, string.Join(" ", notes.Prepend(done)));
         }
         catch (OperationCanceledException) { return End(ConversionState.Cancelled, "Conversion cancelled."); }
         catch (Exception ex) { return End(ConversionState.Failed, "Conversion failed. " + ex.Message); }

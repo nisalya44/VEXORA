@@ -6,6 +6,7 @@
     <WrapPanel DockPanel.Dock="Top">
       <Button Content="Select files..." Style="{DynamicResource PillButton}" Click="SelectFiles"/>
       <Button Content="Remove selected" Style="{DynamicResource PillButton}" Click="RemoveSelected"/>
+      <Button Content="Extract audio tracks..." Style="{DynamicResource PillButton}" Click="ExtractAudio"/>
     </WrapPanel>
     <StackPanel DockPanel.Dock="Bottom">
       <TextBlock Text="FORMAT" Style="{DynamicResource SectionLabel}" Margin="0,12,0,0"/>
