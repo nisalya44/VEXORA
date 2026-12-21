@@ -97,10 +97,12 @@ public partial class MainWindow : Window
             else if (_recorder?.Busy != true && _epg?.Recordings?.Upcoming > 0 && MessageBox.Show(this,
                     "You have scheduled recordings. They will not record while VEXORA is closed. Close anyway?", "VEXORA",
                     MessageBoxButton.YesNo) != MessageBoxResult.Yes) { e.Cancel = true; return; }
+            if (_convertWin?.ConfirmStop(this) == false) { e.Cancel = true; return; }
             _vm.SavePosition();                   // while the player is still alive
             _prefWin?.Close();                    // lets Preferences store its own size first
             _iptvWin?.Close();
             _recordingsWin?.Close();
+            _convertWin?.Close();
             _epgWin?.Close();
             StopReminders();                      // also closes the pop-up, which would otherwise keep the app running
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
@@ -688,6 +690,21 @@ public partial class MainWindow : Window
 
     private EpgContext? _epg; private EpgGuideWindow? _epgWin;
     private EpgContext Epg => _epg ??= new EpgContext(new EpgStore(_settings.DataDirectory), Iptv);
+
+    private ConvertWindow? _convertWin;
+
+    private void ShowConvert(object s, RoutedEventArgs e)
+    {
+        if (_convertWin == null)
+        {
+            var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+            _convertWin = new ConvertWindow(_settings.DataDirectory, MediaSource.IsNetwork(current) ? null : current) { Owner = this };
+            _convertWin.Closed += (_, _) => _convertWin = null;
+            _convertWin.Show();
+        }
+        else if (_convertWin.WindowState == WindowState.Minimized) _convertWin.WindowState = WindowState.Normal;
+        _convertWin.Activate();
+    }
 
     private RecordingLibraryService? _recordings; private RecordingsWindow? _recordingsWin;
 
