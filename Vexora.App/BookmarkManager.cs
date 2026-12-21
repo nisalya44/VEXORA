@@ -57,7 +57,7 @@ public sealed partial class BookmarkManager : ObservableObject
     public bool HasItems => Items.Count > 0;
     public string CountText => !HasMedia ? "No media open" : Items.Count == 1 ? "1 bookmark" : Items.Count + " bookmarks";
     public string EmptyText => !HasMedia
-        ? "Open a video to add bookmarks."
+        ? _vm.Selected is { IsNetwork: true } ? "Bookmarks are not available for network streams." : "Open a video to add bookmarks."
         : "No bookmarks for this media yet.\nUse Add bookmark below, or the bookmark button on the control bar.";
 
     private void OnVmChanged(object? s, PropertyChangedEventArgs e)
@@ -68,7 +68,7 @@ public sealed partial class BookmarkManager : ObservableObject
 
     private void Reload()
     {
-        _path = _vm.Selected is { } m ? BookmarkRules.NormalizePath(m.Path) : "";
+        _path = _vm.Selected is { IsNetwork: false } m ? BookmarkRules.NormalizePath(m.Path) : "";
         Items.Clear();
         if (_path.Length > 0) foreach (var b in S.BookmarksFor(_path)) Items.Add(new BookmarkItem(b));
         Changed();

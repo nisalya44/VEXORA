@@ -316,6 +316,7 @@ public partial class LibraryViewModel : ObservableObject
 
     public void Record(string path)
     {
+        if (MediaSource.IsNetwork(path)) return;          // Recent History is for local files; URLs can carry sign-in details
         var old = Recent.FirstOrDefault(r => string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
         if (old != null) Recent.Remove(old);
         Recent.Insert(0, new RecentEntry { Path = path, LastOpened = DateTime.Now });

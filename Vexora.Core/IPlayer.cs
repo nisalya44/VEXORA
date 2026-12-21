@@ -1,8 +1,13 @@
 namespace Vexora.Core;
 
-public record MediaItem(string Path)
+/// <summary>One playlist or queue entry. <see cref="Path"/> is a local file path or a network URL; <see cref="Title"/> is only used for streams.</summary>
+public record MediaItem(string Path, string? Title = null)
 {
-    public string Name => System.IO.Path.GetFileName(Path);
+    public bool IsNetwork => MediaSource.IsNetwork(Path);
+    public string Name => Title ?? MediaSource.DisplayName(Path);
+    /// <summary>Small label in the playlist: the file type, or the protocol of a stream.</summary>
+    public string Kind => IsNetwork ? Path[..Path.IndexOf(':')].ToUpperInvariant() : System.IO.Path.GetExtension(Path).TrimStart('.').ToUpperInvariant();
+    public string Location => MediaSource.SafeLocation(Path);
 }
 
 public interface IPlayer : IDisposable
@@ -26,6 +31,12 @@ public interface IPlayer : IDisposable
     event Action? ReadyChanged;
 
     void Play(string path);
+
+    // --- Phase 4B: network streams ---
+    /// <summary>Plays a network URL (never treated as a file path). The connection is made in the background by the engine.</summary>
+    void PlayStream(string url);
+    event Action<float>? BufferingChanged;   // cache fill 0..100 (LibVLC thread)
+    event Action? PausedChanged;             // the engine paused (LibVLC thread)
     void TogglePause();
     void Stop();
     bool AddSubtitle(string path);

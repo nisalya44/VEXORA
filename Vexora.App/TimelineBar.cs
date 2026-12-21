@@ -26,6 +26,10 @@ public sealed class TimelineBar : FrameworkElement
     public static readonly DependencyProperty ChaptersProperty = DependencyProperty.Register(nameof(Chapters), typeof(IReadOnlyList<ChapterInfo>), typeof(TimelineBar),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty CanSeekProperty = DependencyProperty.Register(nameof(CanSeek), typeof(bool), typeof(TimelineBar), new PropertyMetadata(true));
+    /// <summary>False for a live or non-seekable stream: clicks and drags on the track are ignored.</summary>
+    public bool CanSeek { get => (bool)GetValue(CanSeekProperty); set => SetValue(CanSeekProperty, value); }
+
     /// <summary>Playback position, 0..1.</summary>
     public double Fraction { get => (double)GetValue(FractionProperty); set => SetValue(FractionProperty, value); }
     public long DurationMs { get => (long)GetValue(DurationMsProperty); set => SetValue(DurationMsProperty, value); }
@@ -172,6 +176,7 @@ public sealed class TimelineBar : FrameworkElement
             var near = MarkersNear(p.X);
             if (near.Count > 0) { MarkerClicked?.Invoke(near[0]); e.Handled = true; return; }
         }
+        if (!CanSeek) return;
         _drag = true;
         _dragFraction = FractionAt(p.X);
         CaptureMouse();
