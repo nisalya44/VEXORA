@@ -1,0 +1,97 @@
+<Window x:Class="Vexora.App.IptvManagerWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:app="clr-namespace:Vexora.App"
+ Title="IPTV Channel Manager" Width="1160" Height="720" MinWidth="860" MinHeight="500" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+ <Window.Resources>
+  <DataTemplate x:Key="ListRow">
+   <Grid Height="46">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="52"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
+    <Border Width="34" Height="34" CornerRadius="8" Background="{DynamicResource AccentDim}"><TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/></Border>
+    <TextBlock Grid.Column="1" Text="{Binding Number}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+    <TextBlock Grid.Column="3" Text="{Binding Star}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+   </Grid>
+  </DataTemplate>
+  <DataTemplate x:Key="GridCard">
+   <Border Margin="4" CornerRadius="10" Padding="8" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+    <StackPanel>
+     <Grid Height="56">
+      <Border Width="56" CornerRadius="12" Background="{DynamicResource AccentDim}"><TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <TextBlock Text="{Binding Star}" Foreground="{DynamicResource Accent}" HorizontalAlignment="Right"/>
+      <TextBlock Text="{Binding Number}" Foreground="{DynamicResource Muted}" HorizontalAlignment="Left"/>
+     </Grid>
+     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,8,0,0" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource Muted}" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+   </Border>
+  </DataTemplate>
+  <ItemsPanelTemplate x:Key="ListPanel"><VirtualizingStackPanel/></ItemsPanelTemplate>
+  <ItemsPanelTemplate x:Key="GridPanel"><app:VirtualizingWrapPanel ItemWidth="180" ItemHeight="138"/></ItemsPanelTemplate>
+  <Style x:Key="Field" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="11"/><Setter Property="Margin" Value="0,10,0,2"/></Style>
+ </Window.Resources>
+ <DockPanel>
+  <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" Padding="12,8" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+     <ComboBox x:Name="SortBox" Width="160" Margin="8,0" SelectedIndex="{Binding Sort}">
+      <ComboBoxItem Content="Channel number"/><ComboBoxItem Content="Name A–Z"/><ComboBoxItem Content="Name Z–A"/><ComboBoxItem Content="Group"/><ComboBoxItem Content="Recently played"/>
+     </ComboBox>
+     <Button x:Name="ViewBtn" Style="{StaticResource PillButton}" Content="Grid view" Click="ToggleView"/>
+    </StackPanel>
+    <Button DockPanel.Dock="Left" Style="{StaticResource PillButton}" Content="Import..." Click="Import"/>
+    <Button DockPanel.Dock="Left" Style="{StaticResource PillButton}" Content="Refresh" Click="RefreshPlaylist" Margin="6,0,0,0" ToolTip="Re-read the selected playlist's file"/>
+    <Button DockPanel.Dock="Left" Style="{StaticResource PillButton}" Content="Export..." Click="Export" Margin="6,0,0,0"/>
+    <Button DockPanel.Dock="Left" Style="{StaticResource PillButton}" Content="Remove playlist" Click="RemovePlaylist" Margin="6,0,12,0"/>
+    <TextBox x:Name="SearchBox" Height="32" VerticalContentAlignment="Center" MaxLength="100" TextChanged="SearchChanged" ToolTip="Search name, TVG, group, number, tag or server"/>
+   </DockPanel>
+  </Border>
+  <TextBlock DockPanel.Dock="Bottom" Text="{Binding Status}" Foreground="{DynamicResource Muted}" Margin="12,6"/>
+  <ListBox DockPanel.Dock="Left" Width="230" ItemsSource="{Binding Nav}" SelectedItem="{Binding SelectedNav}" BorderThickness="0" Background="{DynamicResource Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+   <ListBox.ItemContainerStyle>
+    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+     <Style.Triggers><DataTrigger Binding="{Binding IsHeader}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers>
+    </Style>
+   </ListBox.ItemContainerStyle>
+   <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/></DataTemplate></ListBox.ItemTemplate>
+  </ListBox>
+  <Border DockPanel.Dock="Right" Width="260" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+   <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="14" DataContext="{Binding SelectedItem, ElementName=Channels}">
+     <TextBlock Text="{Binding Title, FallbackValue=Select a channel}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="GROUP"/><TextBlock Text="{Binding Group}" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="PLAYLIST"/><TextBlock Text="{Binding PlaylistName}" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="TVG ID"/><TextBlock Text="{Binding TvgId}" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="STREAM"/><TextBlock Text="{Binding SafeUrl}" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="LOGO"/><TextBlock Text="{Binding Logo}" TextWrapping="Wrap"/>
+     <TextBlock Style="{StaticResource Field}" Text="FAVORITE"/><TextBlock Text="{Binding Favorite}"/>
+     <TextBlock Style="{StaticResource Field}" Text="TAGS"/><TextBlock Text="{Binding Tags}" TextWrapping="Wrap"/>
+     <Button Style="{StaticResource PillButton}" Content="▶ Play Now" Click="Play" Margin="0,16,0,0"/>
+     <Button Style="{StaticResource PillButton}" Content="★ Toggle favorite" Click="ToggleFavorite" Margin="0,6,0,0"/>
+    </StackPanel>
+   </ScrollViewer>
+  </Border>
+  <ListBox x:Name="Channels" ItemsSource="{Binding Rows}" SelectionMode="Extended" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch"
+    ItemTemplate="{StaticResource ListRow}" ItemsPanel="{StaticResource ListPanel}" KeyDown="ListKey" MouseDoubleClick="DoubleClick"
+    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+   <ListBox.ContextMenu>
+    <ContextMenu>
+     <MenuItem Header="Play Now" Click="Play" FontWeight="SemiBold"/>
+     <MenuItem Header="Add to Current Playlist" Click="AddToPlaylist"/>
+     <MenuItem Header="Play Next" Click="PlayNext"/>
+     <MenuItem Header="Add to Queue" Click="Queue"/>
+     <Separator/>
+     <MenuItem Header="Add / Remove Favorite" Click="ToggleFavorite"/>
+     <MenuItem Header="Edit Display Name..." Click="EditName"/>
+     <MenuItem Header="Edit Group..." Click="EditGroup"/>
+     <MenuItem Header="Edit Tags..." Click="EditTags"/>
+     <MenuItem Header="Copy Safe URL" Click="CopySafeUrl"/>
+     <Separator/>
+     <MenuItem Header="Remove from Catalogue" Click="RemoveChannels"/>
+    </ContextMenu>
+   </ListBox.ContextMenu>
+  </ListBox>
+ </DockPanel>
+</Window>
