@@ -164,33 +164,181 @@
      </Grid>
     </Grid></TabItem>
     <TabItem Header="Library" Padding="10,5" FontSize="13"><Grid x:Name="LibPanel" Margin="12,10,12,0">
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <StackPanel Orientation="Horizontal">
+     <Grid.Resources>
+      <ContextMenu x:Key="LibMenu" x:Shared="False" Opened="LibMenuOpened">
+       <MenuItem Header="Play" Tag="lib|play" Click="Ctx" FontWeight="SemiBold"/>
+       <MenuItem Header="Add to Current Playlist" Tag="lib|add" Click="Ctx"/>
+       <MenuItem Header="Play Next" Tag="lib|next" Click="Ctx"/>
+       <MenuItem Header="Add to Queue" Tag="lib|queue" Click="Ctx"/>
+       <Separator/>
+       <MenuItem Header="Add to Favorites" Tag="lib|fav" Click="Ctx"/>
+       <MenuItem Header="Edit Tags..." Tag="lib|tags" Click="Ctx"/>
+       <MenuItem Header="Remove Tags..." Tag="lib|untag" Click="Ctx"/>
+       <MenuItem Header="Edit Display Title..." Tag="lib|title" Click="Ctx"/>
+       <MenuItem Header="Reset Display Title" Tag="lib|resettitle" Click="Ctx"/>
+       <Separator/>
+       <MenuItem Header="Show Details" Tag="lib|details" Click="Ctx"/>
+       <MenuItem Header="Media Information" Tag="lib|info" Click="Ctx"/>
+       <MenuItem Header="Reveal in File Explorer" Tag="lib|reveal" Click="Ctx"/>
+       <Separator/>
+       <MenuItem Header="Remove from Library" Tag="lib|remove" Click="Ctx"/>
+      </ContextMenu>
+
+      <Style x:Key="LibItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlaylistItem}">
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding IsHeader}" Value="True"><Setter Property="Focusable" Value="False"/><Setter Property="IsHitTestVisible" Value="False"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+
+      <Style x:Key="LibCardItem" TargetType="ListBoxItem">
+       <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/>
+       <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+         <Border x:Name="Bd" Margin="4" CornerRadius="10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" SnapsToDevicePixels="True">
+          <ContentPresenter/>
+         </Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceHi}"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentDim}"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </Setter.Value></Setter>
+      </Style>
+
+      <DataTemplate x:Key="LibHeaderTemplate">
+       <TextBlock Text="{Binding HeaderText}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" Margin="4,8,0,2" IsHitTestVisible="False"/>
+      </DataTemplate>
+
+      <DataTemplate x:Key="LibRowTemplate">
+       <Grid ToolTip="{Binding Row.Path}">
+        <Grid.Style><Style TargetType="Grid"><Style.Triggers><DataTrigger Binding="{Binding Row.IsMissing}" Value="True"><Setter Property="Opacity" Value="0.55"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" HorizontalAlignment="Left" Text="&#xE714;">
+         <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Row.IsVideo}" Value="False"><Setter Property="Text" Value="&#xE8D6;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+        <StackPanel Grid.Column="1">
+         <TextBlock Text="{Binding Row.DisplayTitle}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+         <TextBlock FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis">
+          <Run Text="{Binding Row.Kind, Mode=OneTime}"/><Run Text=" &#183; "/><Run Text="{Binding Row.Extension, Mode=OneTime}"/><Run Text=" &#183; "/><Run Text="{Binding Row.Size, Converter={StaticResource Size}, Mode=OneTime}"/><Run Text=" &#183; "/><Run Text="{Binding Row.DurationMs, Converter={StaticResource Duration}, Mode=OneWay}"/><Run Text=" &#183; "/><Run Text="{Binding Row.ModifiedUtc, Converter={StaticResource ShortDate}, Mode=OneTime}"/>
+         </TextBlock>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+         <TextBlock Text="MISSING" FontSize="10" FontWeight="Bold" Foreground="#E0A030" Margin="6,0,0,0" Visibility="{Binding Row.IsMissing, Converter={StaticResource Vis}}"/>
+         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE735;" FontSize="13" Foreground="#FFC83D" Margin="6,0,0,0" ToolTip="Favorite" Visibility="{Binding Row.Favorite, Converter={StaticResource Vis}}"/>
+        </StackPanel>
+       </Grid>
+      </DataTemplate>
+
+      <app:LibraryEntryTemplateSelector x:Key="LibSelector" HeaderTemplate="{StaticResource LibHeaderTemplate}" RowTemplate="{StaticResource LibRowTemplate}"/>
+
+      <DataTemplate x:Key="LibCardTemplate">
+       <Grid ToolTip="{Binding Row.Path}" Margin="8">
+        <Grid.Style><Style TargetType="Grid"><Style.Triggers><DataTrigger Binding="{Binding Row.IsMissing}" Value="True"><Setter Property="Opacity" Value="0.55"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+        <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border CornerRadius="8" Background="{DynamicResource AccentDim}">
+         <Grid>
+          <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="28" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="&#xE714;">
+           <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Row.IsVideo}" Value="False"><Setter Property="Text" Value="&#xE8D6;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+          </TextBlock>
+          <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE735;" FontSize="13" Foreground="#FFC83D" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,6,0" Visibility="{Binding Row.Favorite, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="MISSING" FontSize="9" FontWeight="Bold" Foreground="#E0A030" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6,0,0,4" Visibility="{Binding Row.IsMissing, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Row.Kind, Mode=OneTime}" FontSize="9" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,4"/>
+         </Grid>
+        </Border>
+        <TextBlock Grid.Row="1" Text="{Binding Row.DisplayTitle}" FontSize="12" Foreground="{DynamicResource Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" Margin="0,6,0,0"/>
+        <TextBlock Grid.Row="2" FontSize="10" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0">
+         <Run Text="{Binding Row.Extension, Mode=OneTime}"/><Run Text=" &#183; "/><Run Text="{Binding Row.Size, Converter={StaticResource Size}, Mode=OneTime}"/><Run Text=" &#183; "/><Run Text="{Binding Row.DurationMs, Converter={StaticResource Duration}, Mode=OneWay}"/>
+        </TextBlock>
+       </Grid>
+      </DataTemplate>
+
+      <DataTemplate x:Key="DetailLineTemplate">
+       <Grid Margin="0,1">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource Muted}"/>
+        <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="11" Foreground="{DynamicResource Text}" TextWrapping="Wrap"/>
+       </Grid>
+      </DataTemplate>
+      <DataTemplate x:Key="DetailSectionTemplate">
+       <StackPanel Margin="0,0,0,6">
+        <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,4,0,2"/>
+        <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource DetailLineTemplate}" Focusable="False"/>
+       </StackPanel>
+      </DataTemplate>
+     </Grid.Resources>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+       <Button Style="{StaticResource IconButton}" Width="30" Click="SetLibList" ToolTip="List view"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8FD;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding ViewMode}" Value="0"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button>
+       <Button Style="{StaticResource IconButton}" Width="30" Click="SetLibGrid" ToolTip="Grid view"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE80A;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding ViewMode}" Value="1"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button>
+       <Button Style="{StaticResource IconButton}" Width="30" Click="ToggleLibDetails" ToolTip="Show or hide the details panel"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE946;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Style.Triggers><DataTrigger Binding="{Binding ShowDetails}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button>
+       <Button Style="{StaticResource IconButton}" Width="30" Click="LibMore" ToolTip="More library actions"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE712;"/></Button>
+      </StackPanel>
+      <StackPanel>
+       <TextBlock Text="Library" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
+       <TextBlock Text="{Binding SummaryText}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+     </DockPanel>
+
+     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
       <Button Style="{StaticResource PillButton}" Margin="0" Content="Add Folder" Click="AddLibraryFolder"/>
       <Button Style="{StaticResource PillButton}" Content="Refresh" Command="{Binding RescanCommand}"/>
       <Button Style="{StaticResource PillButton}" Content="Cancel" Command="{Binding CancelScanCommand}" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
+      <TextBlock Text="{Binding ScanText}" Foreground="{DynamicResource Muted}" FontSize="11" VerticalAlignment="Center" Margin="4,0,0,0" MaxWidth="190" TextTrimming="CharacterEllipsis" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
      </StackPanel>
-     <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="3" Margin="0,8,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
-     <Grid Grid.Row="2" Margin="0,8,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Height="28" VerticalContentAlignment="Center" ToolTip="Search by file name"/>
-      <ComboBox Grid.Column="1" Width="92" Margin="6,0,0,0" SelectedIndex="{Binding Filter}"><ComboBoxItem Content="All media"/><ComboBoxItem Content="Video"/><ComboBoxItem Content="Audio"/></ComboBox>
-      <ComboBox Grid.Column="2" Width="70" Margin="6,0,0,0" SelectedIndex="{Binding Sort}"><ComboBoxItem Content="A - Z"/><ComboBoxItem Content="Z - A"/></ComboBox>
+     <ProgressBar Grid.Row="2" IsIndeterminate="True" Height="3" Margin="0,8,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0" Visibility="{Binding IsScanning, Converter={StaticResource Vis}}"/>
+
+     <Grid Grid.Row="3" Margin="0,8,0,0">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Height="28" VerticalContentAlignment="Center" ToolTip="Search name, path, title, format, tags, artist and album"/>
+      <ComboBox Grid.Column="1" Width="132" Margin="6,0,0,0" SelectedIndex="{Binding Filter}" ToolTip="Show">
+       <ComboBoxItem Content="All media"/><ComboBoxItem Content="Video"/><ComboBoxItem Content="Audio"/><ComboBoxItem Content="Favorites"/><ComboBoxItem Content="Recently added"/><ComboBoxItem Content="Recently played"/><ComboBoxItem Content="Missing files"/>
+      </ComboBox>
+      <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+       <ComboBox ItemsSource="{Binding FormatOptions}" SelectedItem="{Binding SelectedFormat}" ToolTip="Format"/>
+       <ComboBox Grid.Column="1" Margin="6,0,0,0" SelectedIndex="{Binding Sort}" ToolTip="Sort by">
+        <ComboBoxItem Content="Name A - Z"/><ComboBoxItem Content="Name Z - A"/><ComboBoxItem Content="Size (largest)"/><ComboBoxItem Content="Date modified"/><ComboBoxItem Content="Date added"/><ComboBoxItem Content="Last played"/><ComboBoxItem Content="Type"/><ComboBoxItem Content="Duration"/>
+       </ComboBox>
+       <ComboBox Grid.Column="2" Margin="6,0,0,0" SelectedIndex="{Binding Grouping}" ToolTip="Group by">
+        <ComboBoxItem Content="No grouping"/><ComboBoxItem Content="Group: Folder"/><ComboBoxItem Content="Group: Type"/><ComboBoxItem Content="Group: Format"/>
+       </ComboBox>
+      </Grid>
      </Grid>
-     <TextBlock Grid.Row="3" Text="{Binding Info}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="2,8,0,4"/>
-     <ScrollViewer Grid.Row="4" MaxHeight="72" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding Folders}"><ItemsControl.ItemTemplate><DataTemplate>
+
+     <StackPanel Grid.Row="4">
+      <TextBlock Text="{Binding Info}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="2,8,0,2"/>
+      <TextBlock Text="{Binding WarningText}" Foreground="#E0A030" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,4" Visibility="{Binding HasWarning, Converter={StaticResource Vis}}"/>
+     </StackPanel>
+     <ScrollViewer Grid.Row="5" MaxHeight="72" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding Folders}"><ItemsControl.ItemTemplate><DataTemplate>
       <DockPanel Margin="0,1"><Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" Click="RemoveFolder" ToolTip="Remove folder from library (files are not deleted)"><TextBlock Text="x" Foreground="{DynamicResource Muted}"/></Button>
        <TextBlock Text="{Binding}" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
      </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
-     <Grid Grid.Row="5" Margin="0,6,0,0">
-      <ListBox ItemsSource="{Binding Items}" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PlaylistItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" MouseDoubleClick="LibPlay" x:Name="LibList" PreviewMouseRightButtonDown="SelectOnRightClick"><ListBox.ContextMenu><ContextMenu><MenuItem Header="Play" Tag="lib|play" Click="Ctx"/><MenuItem Header="Add to Current Playlist" Tag="lib|add" Click="Ctx"/><MenuItem Header="Play Next" Tag="lib|next" Click="Ctx"/><MenuItem Header="Add to Queue" Tag="lib|queue" Click="Ctx"/><Separator/><MenuItem Header="Media Information" Tag="lib|info" Click="Ctx"/></ContextMenu></ListBox.ContextMenu>
-       <ListBox.ItemTemplate><DataTemplate><StackPanel ToolTip="{Binding Path}">
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
-        <TextBlock FontSize="11" Foreground="{DynamicResource Muted}"><Run Text="{Binding Kind, Mode=OneTime}"/><Run Text=" - "/><Run Text="{Binding Size, Converter={StaticResource Size}, Mode=OneTime}"/></TextBlock>
-       </StackPanel></DataTemplate></ListBox.ItemTemplate>
+
+     <Grid Grid.Row="6" Margin="0,6,0,0">
+      <ListBox x:Name="LibList" ItemsSource="{Binding Entries}" SelectionMode="Extended" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource LibItem}" ItemTemplateSelector="{StaticResource LibSelector}"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+               ContextMenu="{StaticResource LibMenu}" MouseDoubleClick="LibPlay" SelectionChanged="LibSelectionChanged" KeyDown="LibKeyDown" PreviewMouseRightButtonDown="SelectOnRightClick">
+       <ListBox.Style><Style TargetType="ListBox"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding ViewMode}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
       </ListBox>
-      <TextBlock Text="No media to show" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+      <ListBox x:Name="LibGrid" ItemsSource="{Binding Cards}" SelectionMode="Extended" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource LibCardItem}" ItemTemplate="{StaticResource LibCardTemplate}"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" HorizontalContentAlignment="Stretch"
+               ContextMenu="{StaticResource LibMenu}" MouseDoubleClick="LibPlay" SelectionChanged="LibSelectionChanged" KeyDown="LibKeyDown" PreviewMouseRightButtonDown="SelectOnRightClick">
+       <ListBox.ItemsPanel><ItemsPanelTemplate><app:VirtualizingWrapPanel ItemWidth="124" ItemHeight="150"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+       <ListBox.Style><Style TargetType="ListBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ViewMode}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
+      </ListBox>
+      <TextBlock Text="{Binding StateText}" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" IsHitTestVisible="False" Visibility="{Binding HasState, Converter={StaticResource Vis}}"/>
      </Grid>
+
+     <Border Grid.Row="7" Margin="0,6,0,0" Padding="2,8,2,8" MaxHeight="230" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Visibility="{Binding ShowDetails, Converter={StaticResource Vis}}">
+      <DockPanel>
+       <TextBlock DockPanel.Dock="Top" Text="{Binding DetailTitle}" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
+       <TextBlock DockPanel.Dock="Top" Text="{Binding DetailStatus}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+       <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding DetailSections}" ItemTemplate="{StaticResource DetailSectionTemplate}" Focusable="False"/></ScrollViewer>
+      </DockPanel>
+     </Border>
     </Grid></TabItem>
     <TabItem Header="Recent" Padding="10,5" FontSize="13"><Grid x:Name="RecentPanel" Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>

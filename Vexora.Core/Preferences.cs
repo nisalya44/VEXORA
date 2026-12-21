@@ -109,12 +109,15 @@ public sealed class LibrarySettings
     public int DefaultFilter { get; set; }            // 0 all, 1 video, 2 audio
     public int DefaultSort { get; set; }              // 0 A-Z, 1 Z-A
     public int MissingFileBehavior { get; set; } = MissingAsk;
+    /// <summary>Phase 4A: 0 list view, 1 grid view. Old files without this value open in list view.</summary>
+    public int ViewMode { get; set; }
 
     public LibrarySettings Sanitize()
     {
         DefaultFilter = DefaultFilter is >= 0 and <= 2 ? DefaultFilter : 0;
         DefaultSort = DefaultSort == 1 ? 1 : 0;
         MissingFileBehavior = MissingFileBehavior is >= 0 and <= 2 ? MissingFileBehavior : MissingAsk;
+        ViewMode = ViewMode == 1 ? 1 : 0;
         return this;
     }
 }

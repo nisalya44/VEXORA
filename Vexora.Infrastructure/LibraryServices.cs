@@ -111,17 +111,27 @@ public sealed class MediaScanner : IMediaScanner
     private static readonly HashSet<string> ExtraAudio = new(StringComparer.OrdinalIgnoreCase)
         { ".mka", ".aiff", ".aif", ".ape", ".wv", ".mpc", ".ac3", ".dts" };
 
-    public Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct, ScanOptions? options = null) =>
+    public async Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct, ScanOptions? options = null)
+    {
+        var report = await ScanDetailedAsync(folders, progress == null ? null : new Progress<ScanProgress>(p => progress.Report(p.FilesFound)), ct, options).ConfigureAwait(false);
+        return report.Items;
+    }
+
+    /// <summary>Reads folders only (never writes, renames or deletes). A cancelled scan throws and returns nothing, so the caller keeps its previous results.</summary>
+    public Task<ScanReport> ScanDetailedAsync(IEnumerable<string> folders, IProgress<ScanProgress>? progress, CancellationToken ct, ScanOptions? options = null) =>
         Task.Run(() =>
         {
             var o = options ?? new ScanOptions();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(LibraryRules.PathComparer);       // the same file reached through two folders (or two spellings of a path) is listed once
             var list = new List<LibraryItem>();
+            var skipped = new List<string>();
             var skip = o.IncludeHidden ? FileAttributes.System : FileAttributes.System | FileAttributes.Hidden;
             var opt = new EnumerationOptions { RecurseSubdirectories = o.IncludeSubfolders, IgnoreInaccessible = true, AttributesToSkip = skip };
-            foreach (var dir in folders)
+            foreach (var dir in folders.Select(LibraryRules.Key).Where(d => d.Length > 0).Distinct(LibraryRules.PathComparer))
             {
-                if (!Directory.Exists(dir)) continue;
+                ct.ThrowIfCancellationRequested();
+                if (!Directory.Exists(dir)) { skipped.Add(dir); continue; }
+                progress?.Report(new ScanProgress(list.Count, dir));
                 try
                 {
                     foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", opt))
@@ -129,15 +139,16 @@ public sealed class MediaScanner : IMediaScanner
                         ct.ThrowIfCancellationRequested();
                         bool v = Video.Contains(f.Extension) || (o.ExtendedFormats && ExtraVideo.Contains(f.Extension));
                         if (!v && !Audio.Contains(f.Extension) && !(o.ExtendedFormats && ExtraAudio.Contains(f.Extension))) continue;
-                        if (!seen.Add(f.FullName)) continue;
-                        list.Add(new LibraryItem(f.FullName, f.Name, v, f.Length));
-                        if (list.Count % 200 == 0) progress?.Report(list.Count);
+                        if (!seen.Add(LibraryRules.Key(f.FullName))) continue;
+                        DateTime? modified = f.LastWriteTimeUtc.Year < 1700 ? null : f.LastWriteTimeUtc;
+                        list.Add(new LibraryItem(f.FullName, f.Name, v, f.Length, modified));
+                        if (list.Count % 200 == 0) progress?.Report(new ScanProgress(list.Count, dir));
                     }
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception) { /* inaccessible folder: skip it */ }
+                catch (Exception) { skipped.Add(dir); }                      // inaccessible folder: reported, not fatal
             }
-            progress?.Report(list.Count);
-            return list;
+            progress?.Report(new ScanProgress(list.Count, null));
+            return new ScanReport(list, skipped);
         }, ct);
 }
