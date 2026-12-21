@@ -38,7 +38,7 @@ public sealed record EncodingProfile(string Id, string Name, string Description,
 public static class EncodingRules
 {
     public static readonly IReadOnlyList<int> FrameRates = new[] { 0, 24, 25, 30, 50, 60 };
-    public static readonly IReadOnlyList<int> AudioRates = new[] { 96, 128, 160, 192, 256, 320 };
+    public static readonly IReadOnlyList<int> AudioRates = new[] { 64, 96, 128, 160, 192, 256, 320 };
 
     public static int MaxQuality(VideoCodec c) => c == VideoCodec.Av1 ? 63 : 51;
 

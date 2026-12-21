@@ -12,6 +12,8 @@ public sealed record ConversionJob
     public string PresetId { get; init; } = "";
     /// <summary>Snapshot taken when queued; null for jobs saved before profiles.</summary>
     public EncodingSelection? Encoding { get; init; }
+    /// <summary>Track and options of an audio extraction; null for other jobs and jobs saved before extraction existed.</summary>
+    public AudioExportSettings? Audio { get; init; }
     public long SizeBytes { get; init; }
     public DateTime AddedUtc { get; init; }
     public DateTime? StartedUtc { get; init; }
@@ -155,7 +157,7 @@ public sealed class ConversionQueueService
         lock (_gate)
         {
             if (Claimed(r.Output)) return (null, "A queued job already writes to that file.");
-            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Overwrite = r.Overwrite,
+            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Audio = r.Audio, Overwrite = r.Overwrite,
                 SizeBytes = Size(r.Source), AddedUtc = DateTime.UtcNow };
             _jobs.Add(job);
             Save();
@@ -181,13 +183,48 @@ public sealed class ConversionQueueService
                     : !File.Exists(source) ? "The file was not found."
                     : probe == null ? "Could not be read as media."
                     : !ConversionPresets.Fits(preset, probe) ? ConversionPresets.WhyNot(preset, probe)
-                    : _jobs.Any(j => Active(j) && j.PresetId == preset.Id
+                    : _jobs.Any(j => Active(j) && j.PresetId == preset.Id && j.Audio == null
                         && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase))
                         ? "Already in the queue." : null;
                 if (why != null) { rejected.Add((source, why)); continue; }
                 var output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_converted", preset.Extension);
                 _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = preset.Id, Encoding = encoding, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
+                added++;
+            }
+            if (added > 0) Save();
+        }
+        if (added > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    /// <summary>
+    /// Adds one job per chosen track. <paramref name="options"/> applies to all of them; its Track is ignored.
+    /// </summary>
+    public (int Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddExtraction(
+        IEnumerable<(string Source, AudioTrackInfo Track)> tracks, ConversionPreset preset, string folder,
+        AudioExportSettings options, EncodingSelection? encoding = null)
+    {
+        var rejected = new List<(string, string)>();
+        int added = 0;
+        bool folderOk = Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
+        var invalid = encoding == null ? null : EncodingRules.Validate(encoding.Settings);
+        lock (_gate)
+        {
+            foreach (var (source, track) in tracks)
+            {
+                var audio = options with { Track = AudioTrackPick.From(track) };
+                string? why = invalid ?? AudioRules.Validate(audio, preset)
+                    ?? (!folderOk ? "The output folder does not exist."
+                    : !File.Exists(source) ? "The file was not found."
+                    : _jobs.Any(j => Active(j) && j.PresetId == preset.Id && j.Audio?.Track?.Index == track.Index
+                        && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase))
+                        ? "Already in the queue." : null);
+                if (why != null) { rejected.Add((source, $"Track {track.Track}: {why}")); continue; }
+                var output = UniqueOutput(folder, AudioRules.OutputStem(source, track), preset.Extension);
+                _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = preset.Id, Encoding = encoding, Audio = audio,
+                    SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
                 added++;
             }
             if (added > 0) Save();
@@ -393,7 +430,7 @@ public sealed class ConversionQueueService
             if (!custom && !ConversionPresets.Available(caps).Contains(preset))
                 return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");
             var service = new ConversionService(engine, _freeBytes);
-            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding },
+            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding, Audio = job.Audio },
                 new Forward(p => Progressed?.Invoke(job.Id, p)), ct).ConfigureAwait(false);
         }
         catch (Exception ex) { return new(ConversionState.Failed, "Conversion failed. " + ex.Message); }

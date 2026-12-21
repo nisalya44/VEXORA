@@ -113,6 +113,11 @@ public partial class BatchAddWindow : Window
         if (d.ShowDialog(this) == true) FolderBox.Text = d.FolderName;
     }
 
+    private void ExtractAudio(object s, RoutedEventArgs e)
+    {
+        if (new AudioExtractWindow(_host, _items.Select(i => i.Path).ToList()) { Owner = this }.ShowDialog() == true) DialogResult = true;
+    }
+
     private void AddFiles(object s, RoutedEventArgs e)
     {
         if (Presets.SelectedItem is not ConversionPreset preset) return;

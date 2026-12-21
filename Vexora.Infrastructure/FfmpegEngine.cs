@@ -73,12 +73,48 @@ public sealed class FfmpegEngine : IConversionEngine
 
             bool video = false, audio = false, cover = false; double? vs = null, asec = null;
             var parts = new List<string>();
+            var tracks = new List<AudioTrackInfo>();
+            int? coverIndex = null; string? coverCodec = null;
+            static Dictionary<string, string> Tags(JsonElement e)
+            {
+                var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (e.TryGetProperty("tags", out var t))
+                    foreach (var p in t.EnumerateObject())
+                        if (p.Value.ValueKind == JsonValueKind.String) d[p.Name] = p.Value.GetString()!;
+                return d;
+            }
+            static int? Number(JsonElement e, string name) => !e.TryGetProperty(name, out var v) ? null
+                : v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n
+                : v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s) ? s : null;
             if (!doc.RootElement.TryGetProperty("streams", out var streams)) return null;
             foreach (var s in streams.EnumerateArray())
             {
                 var type = Text(s, "codec_type");
                 // Cover art is stored as a video stream; it is not video.
-                if (s.TryGetProperty("disposition", out var d) && d.TryGetProperty("attached_pic", out var pic) && pic.GetInt32() == 1) { cover |= type == "video"; continue; }
+                if (s.TryGetProperty("disposition", out var d) && d.TryGetProperty("attached_pic", out var pic) && pic.GetInt32() == 1)
+                {
+                    if (type == "video") { cover = true; coverIndex ??= Number(s, "index"); coverCodec ??= Text(s, "codec_name"); }
+                    continue;
+                }
+                if (type == "audio" && Number(s, "index") is { } index)
+                {
+                    var tags = Tags(s);
+                    var language = tags.GetValueOrDefault("language");
+                    // Matroska stores a track's length only as a DURATION tag.
+                    var length = Seconds(s) ?? (TimeSpan.TryParse(tags.GetValueOrDefault("DURATION")?.Split('.')[0], CultureInfo.InvariantCulture, out var span) && span > TimeSpan.Zero ? span.TotalSeconds : (double?)null);
+                    tracks.Add(new AudioTrackInfo(index, tracks.Count + 1, Text(s, "codec_name") ?? "unknown")
+                    {
+                        Language = language is null or "und" or "" ? null : language,
+                        Title = tags.GetValueOrDefault("title"),
+                        Channels = Number(s, "channels") ?? 0,
+                        ChannelLayout = Text(s, "channel_layout"),
+                        SampleRate = Number(s, "sample_rate"),
+                        Kbps = Number(s, "bit_rate") is { } bits ? (int)Math.Round(bits / 1000.0) : null,
+                        Seconds = length,
+                        IsDefault = s.TryGetProperty("disposition", out var flags) && Number(flags, "default") == 1,
+                        Tags = tags,
+                    });
+                }
                 if (type == "video" && !video)
                 {
                     video = true; vs = Seconds(s);
@@ -91,7 +127,11 @@ public sealed class FfmpegEngine : IConversionEngine
             if (!video && !audio) return null;
             if (cover && !video) parts.Add("Cover art");
             if (total is { } t) parts.Add(TimeSpan.FromSeconds(t).ToString(@"hh\:mm\:ss"));
-            return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video);
+            var fileTags = doc.RootElement.TryGetProperty("format", out var format) ? Tags(format) : new();
+            return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video)
+            {
+                AudioTracks = tracks, Tags = fileTags, CoverIndex = coverIndex, CoverCodec = coverCodec,
+            };
         }
         catch (JsonException) { return null; }
     }
@@ -100,7 +140,15 @@ public sealed class FfmpegEngine : IConversionEngine
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file", "-i", "file:" + source };
-        if (p.FromAudio)
+        if (p.AudioStream is { } stream)
+        {
+            var i = stream.ToString(CultureInfo.InvariantCulture);
+            if (p.CoverStream is { } art)
+                a.AddRange(new[] { "-map", "0:" + i, "-map", "0:" + art.ToString(CultureInfo.InvariantCulture), "-c:v", "copy", "-disposition:v:0", "attached_pic" });
+            else a.AddRange(new[] { "-map", "0:" + i, "-vn" });
+            a.AddRange(new[] { "-sn", "-dn" });
+        }
+        else if (p.FromAudio)
         {
             // The picture is the cover art held on a loop, or a black screen; -shortest in the preset ends it with the audio.
             if (hasCover) a.AddRange(new[] { "-filter_complex", "[0:v:0]loop=loop=-1:size=1,fps=2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]", "-map", "[v]" });
@@ -108,7 +156,7 @@ public sealed class FfmpegEngine : IConversionEngine
             a.AddRange(new[] { "-map", "0:a:0", "-sn", "-dn" });
         }
         else if (p.Video) a.AddRange(new[] { "-map", "0:V:0" }); else a.Add("-vn");
-        if (!p.FromAudio) a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
+        if (!p.FromAudio && p.AudioStream == null) a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
         a.AddRange(p.Args);
         a.AddRange(new[] { "-f", p.Muxer, "-y", "file:" + tempOutput });   // -y only ever applies to our unique temp name
         return a;

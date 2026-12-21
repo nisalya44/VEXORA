@@ -143,6 +143,12 @@ public partial class ConvertWindow : Window
     private void AddToQueue(object s, RoutedEventArgs e) => Submit(runNow: false);
     private void OpenQueue(object s, RoutedEventArgs e) => _openQueue();
 
+    private void ExtractAudio(object s, RoutedEventArgs e)
+    {
+        var files = SourceBox.Text.Length > 0 ? new[] { SourceBox.Text } : Array.Empty<string>();
+        if (new AudioExtractWindow(_host, files) { Owner = this }.ShowDialog() == true) _openQueue();
+    }
+
     private void AddSeveral(object s, RoutedEventArgs e)
     {
         if (new BatchAddWindow(_host) { Owner = this }.ShowDialog() == true) _openQueue();
