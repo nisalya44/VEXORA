@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Vexora.Core;
+namespace Vexora.Infrastructure;
+
+/// <summary>Runs a user-installed FFmpeg as a separate process. Nothing from FFmpeg is linked into or shipped with VEXORA.</summary>
+public sealed class FfmpegEngine : IConversionEngine
+{
+    private readonly string _ffmpeg, _ffprobe;
+    private FfmpegEngine(string ffmpeg, string ffprobe) { _ffmpeg = ffmpeg; _ffprobe = ffprobe; }
+    public string Location => _ffmpeg;
+
+    private static string Exe(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
+
+    /// <summary>Looks in the given folders, then on PATH. ffmpeg and ffprobe must sit side by side.</summary>
+    public static FfmpegEngine? Find(IEnumerable<string?> preferredFolders, bool searchPath = true)
+    {
+        var folders = preferredFolders.ToList();
+        if (searchPath) folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator));
+        foreach (var f in folders)
+        {
+            if (string.IsNullOrWhiteSpace(f) || !Path.IsPathFullyQualified(f)) continue;   // never the current directory
+            string a = Path.Combine(f, Exe("ffmpeg")), b = Path.Combine(f, Exe("ffprobe"));
+            if (File.Exists(a) && File.Exists(b)) return new FfmpegEngine(a, b);
+        }
+        return null;
+    }
+
+    public async Task<EngineCapabilities> GetCapabilitiesAsync(CancellationToken ct)
+    {
+        var encoders = await RunAsync(_ffmpeg, new[] { "-hide_banner", "-encoders" }, null, ct).ConfigureAwait(false);
+        var muxers = await RunAsync(_ffmpeg, new[] { "-hide_banner", "-muxers" }, null, ct).ConfigureAwait(false);
+        if (encoders.Code != 0 || muxers.Code != 0) throw new InvalidOperationException("FFmpeg did not run correctly.");
+        static HashSet<string> Names(string text) => text.Split('\n')
+            .Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(p => p.Length > 1).Select(p => p[1]).ToHashSet();
+        return new(Names(encoders.Out), Names(muxers.Out));
+    }
+
+    public async Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct)
+    {
+        var r = await RunAsync(_ffprobe, new[] { "-v", "error", "-protocol_whitelist", "file", "-show_format", "-show_streams", "-of", "json", "file:" + path }, null, ct).ConfigureAwait(false);
+        if (r.Code != 0) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(r.Out);
+            static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            static double? Seconds(JsonElement e) => double.TryParse(Text(e, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d > 0 ? d : null;
+
+            bool video = false, audio = false; double? vs = null, asec = null;
+            var parts = new List<string>();
+            if (!doc.RootElement.TryGetProperty("streams", out var streams)) return null;
+            foreach (var s in streams.EnumerateArray())
+            {
+                var type = Text(s, "codec_type");
+                // Cover art is stored as a video stream; it is not video.
+                if (s.TryGetProperty("disposition", out var d) && d.TryGetProperty("attached_pic", out var pic) && pic.GetInt32() == 1) continue;
+                if (type == "video" && !video)
+                {
+                    video = true; vs = Seconds(s);
+                    var size = s.TryGetProperty("width", out var w) && s.TryGetProperty("height", out var h) ? $" {w.GetInt32()}x{h.GetInt32()}" : "";
+                    parts.Add($"Video: {Text(s, "codec_name")}{size}");
+                }
+                else if (type == "audio" && !audio) { audio = true; asec = Seconds(s); parts.Add($"Audio: {Text(s, "codec_name")}"); }
+            }
+            double? total = doc.RootElement.TryGetProperty("format", out var f) ? Seconds(f) : null;
+            if (!video && !audio) return null;
+            if (total is { } t) parts.Add(TimeSpan.FromSeconds(t).ToString(@"hh\:mm\:ss"));
+            return new(video, audio, vs, asec, total, string.Join("  •  ", parts));
+        }
+        catch (JsonException) { return null; }
+    }
+
+    public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p)
+    {
+        var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
+            "-protocol_whitelist", "file", "-i", "file:" + source };
+        if (p.Video) a.AddRange(new[] { "-map", "0:V:0" }); else a.Add("-vn");
+        a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
+        a.AddRange(p.Args);
+        a.AddRange(new[] { "-f", p.Muxer, "-y", "file:" + tempOutput });   // -y only ever applies to our unique temp name
+        return a;
+    }
+
+    public async Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct)
+    {
+        double done = 0; double? speed = null;
+        var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset), line =>
+        {
+            ConversionRules.ReadProgressLine(line, ref done, ref speed, out bool end);
+            if (end) progress(done, speed);
+        }, ct).ConfigureAwait(false);
+        if (r.Code == 0) return new(true, "");
+        var error = string.Join(" ", r.Err.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(3));
+        return new(false, error.Length > 0 ? error : $"FFmpeg exited with code {r.Code}.");
+    }
+
+    private static async Task<(int Code, string Out, string Err)> RunAsync(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);      // no shell, no quoting problems
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start " + Path.GetFileName(exe));
+        using var kill = ct.Register(() => { try { process.Kill(true); } catch { /* already gone */ } });
+
+        var errors = new Queue<string>();
+        var err = Task.Run(async () =>
+        {
+            while (await process.StandardError.ReadLineAsync().ConfigureAwait(false) is { } l)
+            {
+                errors.Enqueue(l);
+                if (errors.Count > 20) errors.Dequeue();      // bounded: a damaged file can print millions of lines
+            }
+        });
+        var output = new System.Text.StringBuilder();
+        while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            if (onLine != null) onLine(line); else output.Append(line).Append('\n');
+        }
+        await err.ConfigureAwait(false);
+        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return (process.ExitCode, output.ToString(), string.Join('\n', errors));
+    }
+}

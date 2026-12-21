@@ -1,0 +1,240 @@
+using System.Globalization;
+namespace Vexora.Core;
+
+public enum ConversionState { Idle, Preparing, Converting, Validating, Completed, Failed, Cancelled }
+
+public sealed record ConversionPreset(
+    string Id, string Name, string Extension, string Muxer, bool Video, bool Audio,
+    IReadOnlyList<string> Encoders, IReadOnlyList<string> Args)
+{
+    public bool IsCopy => Encoders.Count == 0;
+    public override string ToString() => Name;
+}
+
+public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnlySet<string> Muxers);
+
+public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary)
+{
+    /// <summary>How long the output of a preset should be, or null when the source does not say.</summary>
+    public double? Expected(ConversionPreset p)
+    {
+        double? v = p.Video && HasVideo ? VideoSeconds : null, a = p.Audio && HasAudio ? AudioSeconds : null;
+        double? best = v is null ? a : a is null ? v : Math.Max(v.Value, a.Value);
+        return best ?? Seconds;
+    }
+}
+
+public sealed record ConversionProgress(ConversionState State, double? Percent = null, double ProcessedSeconds = 0, double? Speed = null, TimeSpan? Eta = null);
+public sealed record ConversionRequest(string Source, string Output, ConversionPreset Preset, bool Overwrite = false);
+public sealed record ConversionResult(ConversionState State, string Message);
+public sealed record EngineResult(bool Success, string Error);
+
+public interface IConversionEngine
+{
+    Task<EngineCapabilities> GetCapabilitiesAsync(CancellationToken ct);
+    /// <summary>Null when the file cannot be read as media.</summary>
+    Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct);
+    /// <summary>Writes to <paramref name="tempOutput"/>. Cancellation must stop the encoder before the task ends.</summary>
+    Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct);
+}
+
+public static class ConversionPresets
+{
+    private static readonly string[] H264 = { "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2" };
+
+    private static ConversionPreset VideoPreset(string id, string name, string ext, string muxer, params string[] extra) =>
+        new(id, name, ext, muxer, true, true, new[] { "libx264", "aac" },
+            H264.Concat(new[] { "-c:a", "aac", "-b:a", "192k" }).Concat(extra).ToArray());
+
+    private static ConversionPreset AudioPreset(string id, string name, string ext, string muxer, string encoder, params string[] extra) =>
+        new(id, name, ext, muxer, false, true, new[] { encoder }, new[] { "-c:a", encoder }.Concat(extra).ToArray());
+
+    public static readonly IReadOnlyList<ConversionPreset> All = new[]
+    {
+        VideoPreset("mp4", "MP4 (H.264 + AAC)", ".mp4", "mp4", "-movflags", "+faststart"),
+        VideoPreset("mkv", "MKV (H.264 + AAC)", ".mkv", "matroska"),
+        new ConversionPreset("mkv-copy", "MKV (no re-encode, video and audio only)", ".mkv", "matroska", true, true, Array.Empty<string>(), new[] { "-c", "copy" }),
+        AudioPreset("mp3", "MP3 audio (192 kbps)", ".mp3", "mp3", "libmp3lame", "-b:a", "192k"),
+        AudioPreset("m4a", "M4A audio (AAC 192 kbps)", ".m4a", "ipod", "aac", "-b:a", "192k"),
+        AudioPreset("wav", "WAV audio (16-bit PCM)", ".wav", "wav", "pcm_s16le", "-rf64", "auto"),
+        AudioPreset("flac", "FLAC audio (lossless)", ".flac", "flac", "flac"),
+    };
+
+    /// <summary>Only presets whose encoders and container the installed engine really has.</summary>
+    public static IReadOnlyList<ConversionPreset> Available(EngineCapabilities c) =>
+        All.Where(p => c.Muxers.Contains(p.Muxer) && p.Encoders.All(c.Encoders.Contains)).ToList();
+
+    public static bool Fits(ConversionPreset p, SourceProbe s) => p.Video ? s.HasVideo : s.HasAudio;
+}
+
+public static class ConversionStates
+{
+    public static bool IsBusy(ConversionState s) => s is ConversionState.Preparing or ConversionState.Converting or ConversionState.Validating;
+
+    public static bool CanMove(ConversionState from, ConversionState to) => from switch
+    {
+        ConversionState.Preparing => to is ConversionState.Converting or ConversionState.Failed or ConversionState.Cancelled,
+        ConversionState.Converting => to is ConversionState.Validating or ConversionState.Failed or ConversionState.Cancelled,
+        ConversionState.Validating => to is ConversionState.Completed or ConversionState.Failed or ConversionState.Cancelled,
+        _ => to is ConversionState.Preparing,     // idle or finished: only a new job can start
+    };
+}
+
+public static class ConversionRules
+{
+    /// <summary>Null when the request is acceptable, otherwise the reason it is not.</summary>
+    public static string? Validate(ConversionRequest r)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(r.Source) || !File.Exists(r.Source)) return "The source file was not found.";
+            if (string.IsNullOrWhiteSpace(r.Output) || !Path.IsPathFullyQualified(r.Output)) return "Choose an output folder and file name.";
+            var name = Path.GetFileName(r.Output);
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.IndexOfAny(new[] { '<', '>', ':', '"', '|', '?', '*' }) >= 0
+                || Path.GetFileNameWithoutExtension(name).Trim(' ', '.').Length == 0) return "The output file name is not valid.";
+            if (!string.Equals(Path.GetExtension(r.Output), r.Preset.Extension, StringComparison.OrdinalIgnoreCase))
+                return $"The output file must end in {r.Preset.Extension}.";
+            if (SameFile(r.Source, r.Output)) return "The output cannot be the source file.";
+            if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(r.Output)))) return "The output folder does not exist.";
+            if (Directory.Exists(r.Output)) return "The output name is an existing folder.";
+            if (!r.Overwrite && File.Exists(r.Output)) return "A file with that name already exists.";
+            return null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return "The path is not valid: " + ex.Message;
+        }
+    }
+
+    public static bool SameFile(string a, string b)
+    {
+        static string Real(string p)
+        {
+            var full = Path.GetFullPath(p);
+            return File.Exists(full) ? new FileInfo(full).ResolveLinkTarget(true)?.FullName ?? full : full;
+        }
+        // Case-insensitive on purpose: VEXORA is Windows-only, and refusing too much is the safe side.
+        return string.Equals(Real(a), Real(b), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A generous minimum of free space; the real size is unknown until encoding finishes.</summary>
+    public static long RequiredBytes(long sourceBytes, double? seconds, ConversionPreset p)
+    {
+        const long floor = 50L * 1024 * 1024;
+        if (p.IsCopy) return sourceBytes + floor;
+        if (seconds is not { } s) return floor;
+        double perSecond = p.Id == "wav" ? 200_000 : p.Video ? 250_000 : p.Id == "flac" ? 120_000 : 25_000;
+        return (long)(s * perSecond) + floor;
+    }
+
+    public static string TempPath(string output) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, $".vexora-{Guid.NewGuid():N}.vxpart");
+
+    /// <summary>Percent and ETA only from real measurements; null when they cannot be known.</summary>
+    public static ConversionProgress Progress(double processed, double? speed, double? expected)
+    {
+        if (expected is not > 0) return new(ConversionState.Converting, null, processed, speed);
+        double percent = Math.Clamp(processed / expected.Value * 100, 0, 99);   // 100 is reserved for a validated file
+        TimeSpan? eta = speed is > 0.01 ? TimeSpan.FromSeconds(Math.Max(0, expected.Value - processed) / speed.Value) : null;
+        return new(ConversionState.Converting, percent, processed, speed, eta);
+    }
+
+    /// <summary>Reads one "key=value" line of FFmpeg's -progress output.</summary>
+    public static void ReadProgressLine(string line, ref double processed, ref double? speed, out bool blockEnd)
+    {
+        blockEnd = false;
+        int i = line.IndexOf('=');
+        if (i < 0) return;
+        string key = line[..i], value = line[(i + 1)..].Trim();
+        if (key == "out_time_us" && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) && us >= 0) processed = us / 1e6;
+        else if (key == "speed") speed = double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s > 0 ? s : null;
+        else if (key == "progress") blockEnd = true;
+    }
+}
+
+/// <summary>One conversion: validate, encode to a temporary file, check it, then move it into place. The source is only read.</summary>
+public sealed class ConversionService
+{
+    private readonly IConversionEngine _engine;
+    private readonly Func<string, long?> _freeBytes;
+
+    public ConversionService(IConversionEngine engine, Func<string, long?>? freeBytes = null)
+    {
+        _engine = engine;
+        _freeBytes = freeBytes ?? FreeBytes;
+    }
+
+    public async Task<ConversionResult> ConvertAsync(ConversionRequest r, IProgress<ConversionProgress>? progress, CancellationToken ct)
+    {
+        var state = ConversionState.Idle;
+        var gate = new object();
+        void Move(ConversionState next)
+        {
+            lock (gate)
+            {
+                if (!ConversionStates.CanMove(state, next)) throw new InvalidOperationException($"{state} -> {next}");
+                state = next;
+            }
+            progress?.Report(new ConversionProgress(next, next == ConversionState.Completed ? 100 : null));
+        }
+        ConversionResult End(ConversionState s, string message) { Move(s); return new(s, message); }
+
+        string? temp = null;
+        Move(ConversionState.Preparing);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ConversionRules.Validate(r) is { } problem) return End(ConversionState.Failed, problem);
+
+            var source = await _engine.ProbeAsync(r.Source, ct).ConfigureAwait(false);
+            if (source == null) return End(ConversionState.Failed, "The source file could not be read as media.");
+            if (!ConversionPresets.Fits(r.Preset, source))
+                return End(ConversionState.Failed, r.Preset.Video ? "The source has no video track." : "The source has no audio track.");
+
+            var folder = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
+            long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Expected(r.Preset), r.Preset);
+            if (_freeBytes(folder) is { } free && free < need)
+                return End(ConversionState.Failed, $"Not enough disk space: about {need / 1048576:N0} MB needed, {free / 1048576:N0} MB free.");
+
+            temp = ConversionRules.TempPath(r.Output);
+            double? expected = source.Expected(r.Preset);
+            Move(ConversionState.Converting);
+            var run = await _engine.RunAsync(r.Source, temp, r.Preset,
+                (done, speed) => progress?.Report(ConversionRules.Progress(done, speed, expected)), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!run.Success) return End(ConversionState.Failed, "Conversion failed. " + run.Error);
+
+            Move(ConversionState.Validating);
+            if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "The encoder produced no output.");
+            var result = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
+            if (result == null || (r.Preset.Video && !result.HasVideo) || (r.Preset.Audio && source.HasAudio && !result.HasAudio))
+                return End(ConversionState.Failed, "The output is missing tracks or cannot be read.");
+            if (expected is > 0 && result.Seconds is { } got && got < expected - Math.Max(2, expected.Value * 0.02))
+                return End(ConversionState.Failed, $"The output is incomplete ({got:0}s of {expected:0}s). The source may be damaged.");
+
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, r.Output, r.Overwrite);   // without Overwrite this throws if a file appeared meanwhile
+            temp = null;
+            return End(ConversionState.Completed, "Conversion completed.");
+        }
+        catch (OperationCanceledException) { return End(ConversionState.Cancelled, "Conversion cancelled."); }
+        catch (Exception ex) { return End(ConversionState.Failed, "Conversion failed. " + ex.Message); }
+        finally { if (temp != null) Delete(temp); }
+    }
+
+    private static void Delete(string path)
+    {
+        // Only ever our own .vxpart file. Antivirus can hold it for a moment, so try a few times.
+        for (int i = 0; i < 5; i++)
+        {
+            try { File.Delete(path); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+        }
+    }
+
+    private static long? FreeBytes(string folder)
+    {
+        try { return new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace; }
+        catch { return null; }    // e.g. a network share: the encoder reports a full disk itself
+    }
+}

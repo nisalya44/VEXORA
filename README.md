@@ -54,3 +54,9 @@ A URL saved in a playlist is stored as typed, including any password or token in
 - Guides are cached in `%LocalAppData%\VEXORA\epg\` (yesterday to 8 days ahead). A failed refresh keeps the last good guide.
 - Feed URLs (including tokens) are stored as typed in `sources.json`.
 - No recording, catch-up, reminders or remote logos.
+
+## Convert / Save (Phase 5A)
+**Media > Convert / Save...** converts one local file to MP4, MKV, MP3, M4A, WAV or FLAC. It needs FFmpeg, which is not bundled:
+`winget install Gyan.FFmpeg` (then restart VEXORA), or use *Locate FFmpeg...*. Only formats your build can encode are listed.
+The first video and first audio track are kept; subtitles are not. Encoding is software (CPU) only. The source is never changed.
+If VEXORA is killed mid-conversion, a hidden-style `.vexora-*.vxpart` file can remain in the output folder; it is safe to delete.
