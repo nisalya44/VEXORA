@@ -46,3 +46,11 @@ Not supported: `rtsps` (the bundled LibVLC 3.0.24 has no module for it), `udp`/`
 Streams work in playlists, the queue and M3U/M3U8 files. They get no resume position, bookmarks or Recent History entry.
 A connection is abandoned after 30 seconds and is never retried automatically.
 A URL saved in a playlist is stored as typed, including any password or token in it.
+
+## TV guide / EPG (Phase 4D)
+**Media > TV Guide...** Add an XMLTV guide (`.xml` or `.xml.gz`, file or http/https URL) under *Sources…*, then *Refresh now*.
+- Channels match by TVG ID, else by a unique name. Link the rest under *Mapping…*.
+- Scheduled refresh is off by default and only runs while VEXORA is open.
+- Guides are cached in `%LocalAppData%\VEXORA\epg\` (yesterday to 8 days ahead). A failed refresh keeps the last good guide.
+- Feed URLs (including tokens) are stored as typed in `sources.json`.
+- No recording, catch-up, reminders or remote logos.

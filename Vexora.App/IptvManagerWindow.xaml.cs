@@ -18,16 +18,38 @@ public partial class IptvManagerWindow : Window
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _grid, _busy;
 
-    public IptvManagerWindow(IptvManagerViewModel vm, MainViewModel main, PlaylistManager playlist)
+    public IptvManagerWindow(IptvManagerViewModel vm, MainViewModel main, PlaylistManager playlist, EpgContext epg, Func<EpgGuideWindow> guide)
     {
         InitializeComponent();
         DataContext = _vm = vm; _main = main; _playlist = playlist;
+        _epg = epg; _guide = guide;
+        Channels.SelectionChanged += (_, _) => ShowGuideStatus();
+        epg.Changed += ShowGuideStatus;
+        Closed += (_, _) => epg.Changed -= ShowGuideStatus;
+        _vm.Reloaded += epg.Invalidate;
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); _vm.Search = SearchBox.Text; _vm.Filter(); };
         Loaded += async (_, _) => await Run(_vm.ReloadAsync);
         Closed += (_, _) => _searchTimer.Stop();
     }
 
     public Task ReloadAsync() => Run(_vm.ReloadAsync);
+
+    private readonly EpgContext _epg;
+    private readonly Func<EpgGuideWindow> _guide;
+    private void OpenGuide(object s, RoutedEventArgs e) => _guide();
+    private void CurrentProgramme(object s, RoutedEventArgs e) { if (One is { } r) _guide().ShowProgramme(r.Channel.Id, false); }
+    private void NextProgramme(object s, RoutedEventArgs e) { if (One is { } r) _guide().ShowProgramme(r.Channel.Id, true); }
+    private void GuideSources(object s, RoutedEventArgs e) => _guide().ShowSources();
+    private void GuideMapping(object s, RoutedEventArgs e) => _guide().ShowMapping(One?.Channel.Id);
+
+    private async void ShowGuideStatus() => await Run(async () =>
+    {
+        if (One is not { } r) { GuideText.Text = ""; return; }
+        var data = await _epg.GetAsync();
+        if (One?.Channel.Id != r.Channel.Id) return;
+        var key = data.Rows.FirstOrDefault(x => x.Channel.Id == r.Channel.Id)?.Key;
+        GuideText.Text = key == null ? "No guide mapping" : data.Schedule.For(key).Length == 0 ? "No schedule data" : "Guide available";
+    });
 
     // Exception text can contain a stream address, so only our own messages and file errors are shown.
     private async Task Run(Func<Task> work)
