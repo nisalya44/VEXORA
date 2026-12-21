@@ -94,7 +94,8 @@ public class EncodingProfileTests : IDisposable
         Assert.Contains("-qp_i 21", Args(new(), "h264_amf"));
         Assert.Contains("-b:v 4500k -maxrate 6750k -bufsize 9000k", Args(new() { Rate = RateControl.Bitrate, VideoMbps = 4.5 }, "libx264"));
         var f = Args(new() { Resolution = VideoResolution.P720, Fps = 25, AudioKbps = 128 }, "libx264");
-        Assert.Contains("min(720,ih)", f); Assert.Contains(",fps=25", f); Assert.Contains("-b:a 128k", f);
+        Assert.Contains("scale=-2:720", f);
+        Assert.Contains("min(720,ih)", Args(new() { Resolution = VideoResolution.P720, AllowUpscale = false }, "libx264")); Assert.Contains(",fps=25", f); Assert.Contains("-b:a 128k", f);
     }
 
     [Fact] public void HardwareFollowsThePolicy()
@@ -146,6 +147,24 @@ public class EncodingProfileTests : IDisposable
         q.Start();
         await q.Idle.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(P("mp4").Args, e.Runs[0].Args);
+    }
+
+    [Theory]
+    [InlineData(true, 1920, 1080)]
+    [InlineData(false, 640, 360)]
+    public async Task RealFfmpegUpscalesOnlyWhenAllowed(bool upscale, int width, int height)
+    {
+        var engine = FfmpegEngine.Find(Array.Empty<string?>());
+        if (engine == null) return;
+        var src = Path.Combine(_dir, "small.mkv");
+        using (var make = System.Diagnostics.Process.Start(OperatingSystem.IsWindows() ? engine.Location : "ffmpeg", new[]
+            { "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:d=1:r=30", "-c:v", "mpeg4", src }))
+            make.WaitForExit();
+        var output = Path.Combine(_dir, "big.mp4");
+        var settings = new EncodingSettings { Resolution = VideoResolution.P1080, AllowUpscale = upscale, Speed = EncodeSpeed.Fastest };
+        var r = await new ConversionService(engine).ConvertAsync(new(src, output, P("mp4")) { Encoding = Sel(settings) }, null, default);
+        Assert.True(r.State == ConversionState.Completed, r.Message);
+        Assert.Contains($"{width}x{height}", (await engine.ProbeAsync(output, default))!.Summary);
     }
 
     [Theory]
