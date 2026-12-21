@@ -34,7 +34,7 @@ public partial class PlaylistManager : ObservableObject
     private readonly SettingsService _settings;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _loading, _cycle;
-    private List<string> _bag = new();
+    private List<string> _bag = new();   // sources still to play in this shuffle round
 
     public ObservableCollection<PlaylistEntry> Playlists { get; } = new();
     public ObservableCollection<MediaItem> Queue { get; } = new();
@@ -68,14 +68,22 @@ public partial class PlaylistManager : ObservableObject
     {
         if (Current == null) return;
         Current.Data.Paths = _vm.Playlist.Select(m => m.Path).ToList();
+        Current.Data.Titles = TitlesOf(_vm.Playlist.Select(m => new M3uEntry(m.Path, m.Title)));
         Current.Refresh(); OnPropertyChanged(nameof(CountText)); ClearBag(); Save();
+    }
+
+    private static Dictionary<string, string>? TitlesOf(IEnumerable<M3uEntry> entries)
+    {
+        var map = new Dictionary<string, string>();
+        foreach (var e in entries) if (e.Title != null && MediaSource.IsNetwork(e.Source)) map[e.Source] = e.Title;
+        return map.Count == 0 ? null : map;
     }
 
     private void Fill(PlaylistEntry e)
     {
         _loading = true;
         _vm.Playlist.Clear();
-        foreach (var p in e.Data.Paths) _vm.Playlist.Add(new MediaItem(p));
+        foreach (var p in e.Data.Paths) _vm.Playlist.Add(new MediaItem(p, e.Data.Titles?.GetValueOrDefault(p)));
         _loading = false;
         ClearBag(); OnPropertyChanged(nameof(CountText));
     }
@@ -119,12 +127,23 @@ public partial class PlaylistManager : ObservableObject
 
     public int AddPaths(IEnumerable<string> paths)
     {
-        var have = _vm.Playlist.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var have = _vm.Playlist.Select(m => m.Path).ToHashSet(MediaSource.Comparer);
         int n = 0; _loading = true;
-        foreach (var p in paths) if (File.Exists(p) && have.Add(p)) { _vm.Playlist.Add(new MediaItem(p)); n++; }
+        foreach (var p in paths) if ((MediaSource.IsNetwork(p) || File.Exists(p)) && have.Add(p)) { _vm.Playlist.Add(new MediaItem(p)); n++; }
         _loading = false; SyncCurrent();
         _vm.Status = n == 0 ? "Nothing new to add" : $"Added {n} track(s)";
         return n;
+    }
+
+    /// <summary>Adds a stream to the current playlist without touching playback. False for an invalid address or a duplicate.</summary>
+    public bool AddStream(string address, string? title)
+    {
+        if (!MediaSource.TryParse(address, out var url, out var error)) { _vm.Status = error; return false; }
+        if (_vm.Playlist.Any(m => MediaSource.Same(m.Path, url))) { _vm.Status = "Already in this playlist"; return false; }
+        var item = new MediaItem(url, MediaSource.CleanTitle(title));
+        _vm.Playlist.Add(item);                                 // the collection change saves the playlist
+        _vm.Status = "Added " + item.Name;
+        return true;
     }
 
     public void Remove(IEnumerable<MediaItem> items) // playlist entries only, never files
@@ -158,9 +177,9 @@ public partial class PlaylistManager : ObservableObject
     {
         try
         {
-            var all = M3u.Parse(File.ReadAllText(file, Encoding.UTF8), Path.GetDirectoryName(file) ?? "").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var ok = all.Where(File.Exists).ToList();
-            var e = new PlaylistEntry(new PlaylistData { Name = Path.GetFileNameWithoutExtension(file), Paths = ok });
+            var all = M3u.ParseEntries(File.ReadAllText(file, Encoding.UTF8), Path.GetDirectoryName(file) ?? "").DistinctBy(x => x.Source, MediaSource.Comparer).ToList();
+            var ok = all.Where(x => MediaSource.IsNetwork(x.Source) || File.Exists(x.Source)).ToList();
+            var e = new PlaylistEntry(new PlaylistData { Name = Path.GetFileNameWithoutExtension(file), Paths = ok.Select(x => x.Source).ToList(), Titles = TitlesOf(ok) });
             Playlists.Add(e); Current = e;
             return $"Imported {ok.Count} track(s)" + (all.Count > ok.Count ? $", {all.Count - ok.Count} missing skipped" : "");
         }
@@ -169,12 +188,14 @@ public partial class PlaylistManager : ObservableObject
 
     public string Export(string file)
     {
-        try { File.WriteAllText(file, M3u.Write(_vm.Playlist.Select(m => m.Path)), new UTF8Encoding(false)); return "Exported " + _vm.Playlist.Count + " track(s)"; }
+        try { File.WriteAllText(file, M3u.Write(_vm.Playlist.Select(m => new M3uEntry(m.Path, m.Title))), new UTF8Encoding(false)); return "Exported " + _vm.Playlist.Count + " track(s)"; }
         catch (Exception ex) { return "Export failed: " + ex.Message; }
     }
 
-    public void Enqueue(string path) { Queue.Add(new MediaItem(path)); _vm.Status = "Added to queue"; }
-    public void QueueNext(string path) { Queue.Insert(0, new MediaItem(path)); _vm.Status = "Plays next"; }
+    public void Enqueue(string path) => Enqueue(new MediaItem(path));
+    public void Enqueue(MediaItem item) { Queue.Add(item); _vm.Status = "Added to queue"; }
+    public void QueueNext(string path) => QueueNext(new MediaItem(path));
+    public void QueueNext(MediaItem item) { Queue.Insert(0, item); _vm.Status = "Plays next"; }
     public void MoveQueue(MediaItem m, int delta)
     {
         int i = Queue.IndexOf(m), t = i + delta;
@@ -185,30 +206,30 @@ public partial class PlaylistManager : ObservableObject
     [RelayCommand] private void CycleRepeat() => Repeat = (Repeat + 1) % 3;
 
     /// <summary>Chooses the next track: queue first, then repeat-one, shuffle bag, or sequential order.</summary>
-    public string? Pick(bool auto)
+    public MediaItem? Pick(bool auto)
     {
         // "Autoplay next track" off: a finished track just ends. Repeat One still repeats, because the user asked for exactly that.
         if (auto && !_settings.Current.Playback.AutoplayNext && Repeat != 2) { _vm.Status = "Finished (autoplay is off in Preferences)"; return null; }
-        if (Queue.Count > 0) { var q = Queue[0]; Queue.RemoveAt(0); return q.Path; }
+        if (Queue.Count > 0) { var q = Queue[0]; Queue.RemoveAt(0); return q; }
         var list = _vm.Playlist;
         if (list.Count == 0) return null;
         int cur = _vm.Selected == null ? -1 : list.IndexOf(_vm.Selected);
-        if (auto && Repeat == 2 && cur >= 0) return list[cur].Path;
+        if (auto && Repeat == 2 && cur >= 0) return list[cur];
         if (Shuffle)
         {
-            var set = list.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var set = list.Select(m => m.Path).ToHashSet(MediaSource.Comparer);
             _bag.RemoveAll(p => !set.Contains(p));
             if (_bag.Count == 0)
             {
                 if (_cycle && auto && Repeat == 0) { _cycle = false; return null; }
                 var now = _vm.Selected?.Path;
-                _bag = list.Select(m => m.Path).Where(p => list.Count == 1 || !string.Equals(p, now, StringComparison.OrdinalIgnoreCase)).ToList();
+                _bag = list.Select(m => m.Path).Where(p => list.Count == 1 || !MediaSource.Same(p, now)).ToList();
                 _cycle = true;
             }
-            int k = Random.Shared.Next(_bag.Count); var pick = _bag[k]; _bag.RemoveAt(k); return pick;
+            int k = Random.Shared.Next(_bag.Count); var pick = _bag[k]; _bag.RemoveAt(k); return list.First(m => MediaSource.Same(m.Path, pick));
         }
         int next = cur + 1;
         if (next >= list.Count) { if (Repeat == 0) return null; next = 0; }
-        return list[next].Path;
+        return list[next];
     }
 }

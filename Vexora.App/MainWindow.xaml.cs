@@ -295,9 +295,10 @@ public partial class MainWindow : Window
     }
     private void PlayPath(string path)
     {
-        if (!File.Exists(path)) { _vm.Status = "File not found: " + Path.GetFileName(path); return; }
-        int i = _vm.Playlist.ToList().FindIndex(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
-        if (i >= 0) _vm.Start(i, resume: true); else _vm.Add(new[] { path });
+        bool network = MediaSource.IsNetwork(path);
+        if (!network && !File.Exists(path)) { _vm.Status = "File not found: " + Path.GetFileName(path); return; }
+        int i = _vm.Playlist.ToList().FindIndex(m => MediaSource.Same(m.Path, path));
+        if (i >= 0) _vm.Start(i, resume: true); else if (network) _vm.OpenStream(path, null); else _vm.Add(new[] { path });
     }
     private void LibPlay(object s, MouseButtonEventArgs e)
     {
@@ -559,12 +560,13 @@ public partial class MainWindow : Window
         if (parts[0] == "lib") { LibContext(parts[1]); return; }
         string? path = parts[0] switch { "recent" => (RecentList.SelectedItem as RecentEntry)?.Path, _ => (PlaylistList.SelectedItem as MediaItem)?.Path };
         if (path == null) return;
+        var item = parts[0] == "recent" ? null : PlaylistList.SelectedItem as MediaItem;   // keeps a stream's title in the queue
         switch (parts[1])
         {
             case "play": PlayPath(path); break;
             case "add": _mgr.AddPaths(new[] { path }); break;
-            case "next": _mgr.QueueNext(path); break;
-            case "queue": _mgr.Enqueue(path); break;
+            case "next": _mgr.QueueNext(item ?? new MediaItem(path)); break;
+            case "queue": _mgr.Enqueue(item ?? new MediaItem(path)); break;
             case "info": OpenMediaInformation(path); break;
         }
     }
@@ -597,6 +599,15 @@ public partial class MainWindow : Window
     }
     private void OpenFile(object s, RoutedEventArgs e) => _vm.Add(Pick(Media));
     private void OpenFiles(object s, RoutedEventArgs e) => _vm.Add(Pick(Media, true));
+    private void OpenNetworkStream(object s, RoutedEventArgs e)
+    {
+        var w = new NetworkStreamDialog { Owner = this };
+        if (w.ShowDialog() == true)
+        {
+            if (w.AddOnly) _mgr.AddStream(w.Url, w.StreamTitle); else _vm.OpenStream(w.Url, w.StreamTitle);
+        }
+        Overlay.Focus();
+    }
     private void OpenFolder(object s, RoutedEventArgs e)
     {
         var d = new OpenFolderDialog();
@@ -643,7 +654,8 @@ public partial class MainWindow : Window
         try
         {
             var source = new PlayerSnapshotSource(_player, HasVideoOutput);
-            var r = await _shots.CaptureAsync(source, _vm.PlayingPath);
+            var stream = _vm.PlayingStreamUrl;
+            var r = await _shots.CaptureAsync(source, _vm.PlayingPath ?? stream, streamTitle: stream == null ? null : _vm.Selected?.Name ?? "stream");
             _vm.Status = r.Message;
             if (!r.Success && r.Failure is not (CaptureFailure.NoMedia or CaptureFailure.NoVideo or CaptureFailure.Canceled))
                 MessageBox.Show(DialogOwner, r.Message, "Screenshot", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -837,6 +849,7 @@ public partial class MainWindow : Window
                 ChapterLabel.Visibility = _chapters.CurrentText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
         };
+        Timeline.SetBinding(TimelineBar.CanSeekProperty, new System.Windows.Data.Binding(nameof(MainViewModel.CanSeek)) { Source = _vm, Mode = System.Windows.Data.BindingMode.OneWay });
         Timeline.SeekRequested += f => _vm.SeekFraction(f);               // one native seek, when the click or drag ends
         Timeline.MarkerClicked += m => _bookmarks.JumpToMarker(m);
         _player.MediaStarted += () => Dispatcher.BeginInvoke(new Action(_chapters.OnMediaStarted));   // LibVLC thread: hop to the UI thread
@@ -936,7 +949,12 @@ public partial class MainWindow : Window
     /// </summary>
     private void OpenMediaInformation(string? path = null)
     {
-        path ??= _vm.PlayingPath ?? _vm.Selected?.Path;
+        path ??= _vm.PlayingPath ?? _vm.PlayingStreamUrl ?? _vm.Selected?.Path;
+        if (MediaSource.IsNetwork(path))
+        {
+            MessageBox.Show(DialogOwner, "Media Information is available for local files only.", "Media Information", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(path))
         {
             MessageBox.Show(DialogOwner, "Open or select a file first, then choose Media Information.", "Media Information", MessageBoxButton.OK, MessageBoxImage.Information);

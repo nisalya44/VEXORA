@@ -13,6 +13,9 @@ public sealed class VlcPlayer : IPlayer
     public event Action? TracksChanged;
     public event Action? DevicesChanged;
     public event Action? ReadyChanged;
+    public event Action<float>? BufferingChanged;
+    public event Action? PausedChanged;
+    private bool _isStream;
     private IntPtr _expectedMedia;      // native handle of the media passed to the latest Play(); used to ignore stale state of an older file
     private int _lastSpu = -1;
     private string? _path;
@@ -31,6 +34,8 @@ public sealed class VlcPlayer : IPlayer
         Native.EndReached += (_, _) => Ended?.Invoke();
         Native.EncounteredError += (_, _) => Failed?.Invoke();
         Native.Playing += OnPlaying;
+        Native.Paused += (_, _) => PausedChanged?.Invoke();
+        Native.Buffering += (_, e) => BufferingChanged?.Invoke(e.Cache);
         Native.ESAdded += (_, _) => TracksChanged?.Invoke();
         Native.ESDeleted += (_, _) => TracksChanged?.Invoke();
         Native.ESSelected += (_, _) => TracksChanged?.Invoke();
@@ -84,10 +89,16 @@ public sealed class VlcPlayer : IPlayer
         catch { return false; }
     }
 
-    public void Play(string path)
+    public void Play(string path) => Open(path, stream: false);
+
+    public void PlayStream(string url) => Open(url, stream: true);
+
+    private void Open(string source, bool stream)
     {
-        _path = path;
-        using var media = new Media(_vlc, path, FromType.FromPath);
+        _path = source; _isStream = stream; _resume = null;
+        using var media = stream
+            ? new Media(_vlc, MediaSource.EngineLocation(source), FromType.FromLocation)
+            : new Media(_vlc, source, FromType.FromPath);
         AddStyleOptions(media);
         _expectedMedia = media.NativeReference;
         Native.Play(media);
@@ -206,14 +217,16 @@ public sealed class VlcPlayer : IPlayer
     public bool ReopenWithSubtitleStyle()
     {
         if (_path == null || Native.Length <= 0) return false;
-        _resume = Native.Position;
-        Play(_path);
+        float at = Native.Position;
+        bool seekable = Native.IsSeekable;
+        Open(_path, _isStream);
+        _resume = seekable ? at : null;
         return true;
     }
 
     public void Dispose()
     {
-        Ended = null; Failed = null; MediaStarted = null; TracksChanged = null; DevicesChanged = null; ReadyChanged = null;
+        Ended = null; Failed = null; MediaStarted = null; BufferingChanged = null; PausedChanged = null; TracksChanged = null; DevicesChanged = null; ReadyChanged = null;
         Native.Stop(); _eq?.Dispose(); Native.Dispose(); _vlc.Dispose();
     }
 }

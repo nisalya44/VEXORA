@@ -256,7 +256,7 @@ public sealed class ScreenshotCaptureService
     public ScreenshotCaptureService(IScreenshotStore store, Func<string, (int Width, int Height)?> readImageSize, Func<DateTime>? now = null)
     { _store = store; _readSize = readImageSize; _now = now ?? (() => DateTime.Now); }
 
-    public async Task<CaptureResult> CaptureAsync(ISnapshotSource source, string? mediaPath, CancellationToken ct = default)
+    public async Task<CaptureResult> CaptureAsync(ISnapshotSource source, string? mediaPath, CancellationToken ct = default, string? streamTitle = null)
     {
         if (string.IsNullOrWhiteSpace(mediaPath)) return CaptureResult.Fail(CaptureFailure.NoMedia, "Open a video first.");
         if (!source.HasVideo) return CaptureResult.Fail(CaptureFailure.NoVideo, "This media has no video picture to capture.");
@@ -273,7 +273,7 @@ public sealed class ScreenshotCaptureService
             catch (Exception ex) { return CaptureResult.Fail(CaptureFailure.BadFolder, "The screenshot folder can't be used: " + ex.Message); }
 
             var when = _now();
-            var title = Path.GetFileNameWithoutExtension(mediaPath);
+            var title = streamTitle ?? Path.GetFileNameWithoutExtension(mediaPath);
             path = ScreenshotNaming.UniquePath(folder, ScreenshotNaming.BuildFileName(title, when), File.Exists);
 
             bool accepted;
@@ -290,7 +290,7 @@ public sealed class ScreenshotCaptureService
             var rec = new ScreenshotRecord
             {
                 ImagePath = ScreenshotPaths.Normalize(path),
-                SourcePath = mediaPath,
+                SourcePath = streamTitle == null ? mediaPath : null,      // a stream URL is not stored in the catalogue
                 SourceTitle = title,
                 TimestampMs = known ? time : null,
                 DurationMs = length > 0 ? length : null,

@@ -204,6 +204,7 @@ public static class LibraryViewBuilder
         var map = new Dictionary<string, DateTime>(LibraryRules.PathComparer);
         foreach (var e in recent)
         {
+            if (MediaSource.IsNetwork(e.Path)) continue;               // streams are never library files
             string key = LibraryRules.Key(e.Path);
             if (key.Length == 0) continue;
             var utc = e.LastOpened.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(e.LastOpened, DateTimeKind.Local).ToUniversalTime() : e.LastOpened.ToUniversalTime();

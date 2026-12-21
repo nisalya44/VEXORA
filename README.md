@@ -39,3 +39,10 @@ Video settings are stored in the same `settings.json`, under `Video`. Two switch
 - **Jump to Time** (`Ctrl+T`, *Playback* menu): type `HH:MM:SS`, `MM:SS` or seconds.
 - Bookmarks are saved in `%LocalAppData%\VEXORA\settings.json` under the session data. *Reset preferences* and preferences backup/import never touch them.
 - No video thumbnail preview: it would need a second decoder running next to playback, which is not worth the risk to stability.
+
+## Network streams (Phase 4B)
+**Media > Open Network Stream...** plays direct media links over `http`, `https` and `rtsp`, including HLS and DASH.
+Not supported: `rtsps` (the bundled LibVLC 3.0.24 has no module for it), `udp`/`rtp` (not verified), and web pages such as video sites.
+Streams work in playlists, the queue and M3U/M3U8 files. They get no resume position, bookmarks or Recent History entry.
+A connection is abandoned after 30 seconds and is never retried automatically.
+A URL saved in a playlist is stored as typed, including any password or token in it.
