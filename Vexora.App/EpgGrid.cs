@@ -47,7 +47,8 @@ public sealed class EpgGrid : FrameworkElement
         g.DrawRectangle(Theme("Bg"), null, new Rect(0, 0, w, h));
         for (var t = From; t < to; t = t.AddMinutes(30))
         {
-            Label(g, TimeZoneInfo.ConvertTimeFromUtc(t, Zone).ToString("ddd HH:mm"), new Rect(X(t), 0, lane / 12, Head), muted, 11);
+            var tick = TimeZoneInfo.ConvertTimeFromUtc(t, Zone);
+            Label(g, tick.ToString((tick.Hour == 0 && tick.Minute == 0) ? "ddd HH:mm" : "HH:mm"), new Rect(X(t), 0, lane / 12, Head), muted, 11);
             g.DrawLine(pen, new Point(X(t), Head), new Point(X(t), h));
         }
         for (int i = First, n = 0; i < Rows.Count && Head + n * Row < h; i++, n++)
