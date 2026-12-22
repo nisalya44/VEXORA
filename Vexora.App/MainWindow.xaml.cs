@@ -727,6 +727,12 @@ public partial class MainWindow : Window
         _convertWin.Activate();
     }
 
+    private void ShowRemux(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (new RemuxWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private RecordingLibraryService? _recordings; private RecordingsWindow? _recordingsWin;
 
     private void ShowRecordings(object s, RoutedEventArgs e)

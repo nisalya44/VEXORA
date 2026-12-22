@@ -60,3 +60,21 @@ A URL saved in a playlist is stored as typed, including any password or token in
 `winget install Gyan.FFmpeg` (then restart VEXORA), or use *Locate FFmpeg...*. Only formats your build can encode are listed.
 The first video and first audio track are kept; subtitles are not. Encoding is software (CPU) only. The source is never changed.
 If VEXORA is killed mid-conversion, a hidden-style `.vexora-*.vxpart` file can remain in the output folder; it is safe to delete.
+
+## Remux / Export (Phase 5E)
+**Media > Remux / Export...** copies selected streams of one local file into another container.
+
+- **Remuxing vs transcoding:** remuxing only repackages the existing streams (`-c copy`), so it is fast and lossless. Transcoding (Convert / Save) re-encodes. VEXORA never re-encodes here; an incompatible selection is refused.
+- **FFmpeg** (with FFprobe) must be installed, as for Convert / Save. Only containers your build can write are listed.
+- **Selecting streams:** tick the streams to keep. *Recommended* ticks everything the chosen container accepts.
+
+| Container | Accepted (conservative list, not every possible codec) |
+|---|---|
+| MKV | Common video and audio codecs, SRT, ASS/SSA, WebVTT, PGS, DVD and DVB subtitles, attachments. No cover art. |
+| MP4 | H.264, HEVC, AV1, VP9, MPEG-2/4; AAC, MP3, AC-3, E-AC-3, ALAC; mov_text; JPEG/PNG cover art |
+| MOV | H.264, HEVC, MPEG-4, ProRes, MJPEG; AAC, MP3, AC-3, ALAC, PCM; mov_text |
+| WebM | VP8, VP9, AV1; Opus, Vorbis; WebVTT |
+| MPEG-TS | H.264, HEVC, MPEG-1/2; AAC, MP3, MP2, AC-3, E-AC-3; DVB subtitles |
+
+- **Subtitle export:** SubRip to `.srt`, ASS/SSA to `.ass`, WebVTT to `.vtt`, one file per stream. There is no text conversion or OCR, so bitmap subtitles can only stay in MKV (or TS for DVB).
+- **Queue:** remux jobs use the same persistent queue. The stream selection and container are saved with the job. The output is probed before it replaces or becomes the destination; anything that could not be preserved is reported in the job message.

@@ -63,7 +63,7 @@ public sealed class FfmpegEngine : IConversionEngine
 
     public async Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct)
     {
-        var r = await RunAsync(_ffprobe, new[] { "-v", "error", "-protocol_whitelist", "file", "-show_format", "-show_streams", "-of", "json", "file:" + path }, null, ct).ConfigureAwait(false);
+        var r = await RunAsync(_ffprobe, new[] { "-v", "error", "-protocol_whitelist", "file", "-show_format", "-show_streams", "-show_chapters", "-of", "json", "file:" + path }, null, ct).ConfigureAwait(false);
         if (r.Code != 0) return null;
         try
         {
@@ -83,13 +83,42 @@ public sealed class FfmpegEngine : IConversionEngine
                         if (p.Value.ValueKind == JsonValueKind.String) d[p.Name] = p.Value.GetString()!;
                 return d;
             }
+            static MediaStreamInfo Stream(JsonElement s, int index, string? type)
+            {
+                var tags = Tags(s);
+                var set = s.TryGetProperty("disposition", out var d)
+                    ? d.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.GetInt32() == 1).Select(p => p.Name).ToList()
+                    : new List<string>();
+                var kind = set.Contains("attached_pic") && type == "video" ? MediaStreamType.AttachedPicture : type switch
+                {
+                    "video" => MediaStreamType.Video, "audio" => MediaStreamType.Audio, "subtitle" => MediaStreamType.Subtitle,
+                    "attachment" => MediaStreamType.Attachment, _ => MediaStreamType.Data,
+                };
+                var language = tags.GetValueOrDefault("language");
+                var rate = (Text(s, "avg_frame_rate") ?? "").Split('/');
+                double? fps = rate.Length == 2 && double.TryParse(rate[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var n)
+                    && double.TryParse(rate[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var m) && n > 0 && m > 0 ? n / m : null;
+                return new MediaStreamInfo(index, kind, Text(s, "codec_name") ?? "unknown")
+                {
+                    Profile = Text(s, "profile"),
+                    Language = language is null or "und" or "" ? null : language,
+                    Title = tags.GetValueOrDefault("title"),
+                    IsDefault = set.Contains("default"), IsForced = set.Contains("forced"), Dispositions = set, Tags = tags,
+                    Seconds = Seconds(s) ?? (TimeSpan.TryParse(tags.GetValueOrDefault("DURATION")?.Split('.')[0], CultureInfo.InvariantCulture, out var span) && span > TimeSpan.Zero ? span.TotalSeconds : (double?)null),
+                    Kbps = Number(s, "bit_rate") is { } bits ? (int)Math.Round(bits / 1000.0) : null,
+                    Width = Number(s, "width"), Height = Number(s, "height"), FrameRate = kind == MediaStreamType.Video ? fps : null,
+                    PixelFormat = Text(s, "pix_fmt"), Channels = Number(s, "channels"), ChannelLayout = Text(s, "channel_layout"), SampleRate = Number(s, "sample_rate"),
+                };
+            }
             static int? Number(JsonElement e, string name) => !e.TryGetProperty(name, out var v) ? null
                 : v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n
                 : v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s) ? s : null;
             if (!doc.RootElement.TryGetProperty("streams", out var streams)) return null;
+            var all = new List<MediaStreamInfo>();
             foreach (var s in streams.EnumerateArray())
             {
                 var type = Text(s, "codec_type");
+                if (Number(s, "index") is { } at) all.Add(Stream(s, at, type));
                 // Cover art is stored as a video stream; it is not video.
                 if (s.TryGetProperty("disposition", out var d) && d.TryGetProperty("attached_pic", out var pic) && pic.GetInt32() == 1)
                 {
@@ -124,12 +153,13 @@ public sealed class FfmpegEngine : IConversionEngine
                 else if (type == "audio" && !audio) { audio = true; asec = Seconds(s); parts.Add($"Audio: {Text(s, "codec_name")}"); }
             }
             double? total = doc.RootElement.TryGetProperty("format", out var f) ? Seconds(f) : null;
-            if (!video && !audio) return null;
+            if (!video && !audio && all.All(s => s.Type != MediaStreamType.Subtitle)) return null;
             if (cover && !video) parts.Add("Cover art");
             if (total is { } t) parts.Add(TimeSpan.FromSeconds(t).ToString(@"hh\:mm\:ss"));
             var fileTags = doc.RootElement.TryGetProperty("format", out var format) ? Tags(format) : new();
             return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video)
             {
+                Streams = all, ChapterCount = doc.RootElement.TryGetProperty("chapters", out var chapters) ? chapters.GetArrayLength() : 0,
                 AudioTracks = tracks, Tags = fileTags, CoverIndex = coverIndex, CoverCodec = coverCodec,
             };
         }
@@ -140,7 +170,22 @@ public sealed class FfmpegEngine : IConversionEngine
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file", "-i", "file:" + source };
-        if (p.AudioStream is { } stream)
+        if (p.Remux is { } remux)
+        {
+            foreach (var s in remux.Streams) a.AddRange(new[] { "-map", "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
+            a.AddRange(new[] { "-c", "copy", "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
+            for (int n = 0; n < remux.Streams.Count; n++)
+            {
+                var s = remux.Streams[n];
+                // Languages, titles and file names of attachments stay even when file metadata is dropped.
+                if (!remux.KeepMetadata) a.AddRange(new[] { $"-map_metadata:s:{n}", "0:s:" + s.Index.ToString(CultureInfo.InvariantCulture) });
+                if (s.Type != MediaStreamType.Attachment)
+                    a.AddRange(new[] { $"-disposition:{n}", s.Dispositions.Count == 0 ? "0" : string.Join('+', s.Dispositions) });
+            }
+            if (p.Muxer == "matroska") a.AddRange(new[] { "-default_mode", "passthrough" });
+            if (p.Muxer is "mp4" or "mov") a.AddRange(new[] { "-movflags", "+faststart" });
+        }
+        else if (p.AudioStream is { } stream)
         {
             var i = stream.ToString(CultureInfo.InvariantCulture);
             if (p.CoverStream is { } art)
@@ -156,7 +201,7 @@ public sealed class FfmpegEngine : IConversionEngine
             a.AddRange(new[] { "-map", "0:a:0", "-sn", "-dn" });
         }
         else if (p.Video) a.AddRange(new[] { "-map", "0:V:0" }); else a.Add("-vn");
-        if (!p.FromAudio && p.AudioStream == null) a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
+        if (p.Remux == null && !p.FromAudio && p.AudioStream == null) a.AddRange(new[] { "-map", p.Video ? "0:a:0?" : "0:a:0", "-sn", "-dn" });
         a.AddRange(p.Args);
         a.AddRange(new[] { "-f", p.Muxer, "-y", "file:" + tempOutput });   // -y only ever applies to our unique temp name
         return a;
