@@ -13,6 +13,7 @@ public sealed record MediaStreamInfo(int Index, MediaStreamType Type, string Cod
     public bool IsForced { get; init; }
     public bool IsAttachedPicture => Type == MediaStreamType.AttachedPicture;
     public double? Seconds { get; init; }
+    public double? StartSeconds { get; init; }
     public int? Kbps { get; init; }
     public int? Width { get; init; }
     public int? Height { get; init; }
@@ -56,10 +57,15 @@ public sealed record RemuxSettings
     public IReadOnlyList<RemuxStreamPick> Streams { get; init; } = Array.Empty<RemuxStreamPick>();
     public bool KeepMetadata { get; init; } = true;
     public bool KeepChapters { get; init; } = true;
+    /// <summary>Null copies the whole file.</summary>
+    public ClipRange? Clip { get; init; }
 }
 
 /// <summary>What the engine needs to build the arguments: validated streams in source order.</summary>
-public sealed record RemuxPlan(IReadOnlyList<MediaStreamInfo> Streams, bool KeepMetadata, bool KeepChapters);
+public sealed record RemuxPlan(IReadOnlyList<MediaStreamInfo> Streams, bool KeepMetadata, bool KeepChapters)
+{
+    public ClipPlan? Clip { get; init; }
+}
 
 public static class RemuxRules
 {
@@ -138,6 +144,12 @@ public static class RemuxRules
         if (IsSubtitleFile(p) && s.Streams.Count != 1) return "A subtitle file holds exactly one subtitle stream.";
         if (s.Streams.All(x => x.Type is MediaStreamType.Attachment or MediaStreamType.AttachedPicture))
             return "Choose a video, audio or subtitle stream as well.";
+        if (s.Clip != null)
+        {
+            if (IsSubtitleFile(p)) return "A clip needs a media container, not a subtitle file.";
+            if (!s.Streams.Any(x => x.Type is MediaStreamType.Video or MediaStreamType.Audio)) return "A clip needs a video or audio stream.";
+            if (s.Streams.Any(x => x.Type == MediaStreamType.AttachedPicture)) return "Cover art cannot be copied into a clip. Deselect it.";
+        }
         return null;
     }
 
@@ -195,7 +207,22 @@ public static class RemuxRules
             }
         }
 
-        if (Expected(plan, source) is { } expected)
+        if (plan.Clip is { } clip)
+        {
+            var video = got.FirstOrDefault(s => s.Type == MediaStreamType.Video);
+            var audio = got.Where(s => s.Type == MediaStreamType.Audio).Min(s => s.StartSeconds);
+            if (video?.StartSeconds - audio > 1.5) return ("The picture would start late: this file cannot be trimmed cleanly by stream copy.", notes);
+            // A selected stream may end before the requested end.
+            var timed = plan.Streams.Where(Timed).ToList();
+            double end = clip.Seek + clip.Length;
+            if (timed.All(s => s.Seconds != null)) end = Math.Min(end, timed.Max(s => s.Seconds!.Value));
+            double want = end - clip.ActualStart;
+            // A subtitle still on screen at the cut stretches the file's duration, so measure picture and sound.
+            if ((got.Where(Timed).Max(s => s.Seconds) ?? output.Seconds) is not { } length) return ("The clip has no readable duration.", notes);
+            if (want <= 0 || Math.Abs(length - want) > 1.5) return ($"The clip duration is wrong ({length:0.0}s, expected about {Math.Max(0, want):0.0}s).", notes);
+            notes.Add($"Clip begins at {ClipRules.Format(clip.ActualStart)} and lasts {ClipRules.Format(length)}.");
+        }
+        else if (Expected(plan, source) is { } expected)
         {
             double slack = Math.Max(2, expected * 0.02);
             if (output.Seconds is not { } seconds) return ("The output has no readable duration.", notes);
@@ -210,7 +237,9 @@ public static class RemuxRules
                 .Where(t => !(output.Tags.TryGetValue(t.Key, out var v) && v == t.Value)).Select(t => t.Key.ToLowerInvariant()).ToList();
             if (missing.Count > 0) notes.Add("Metadata not kept: " + string.Join(", ", missing) + ".");
         }
-        if (plan.KeepChapters && source.ChapterCount > 0 && output.ChapterCount != source.ChapterCount)
+        if (plan.KeepChapters && plan.Clip != null && source.ChapterCount > 0)
+            notes.Add($"Chapters inside the clip: {output.ChapterCount}.");
+        else if (plan.KeepChapters && source.ChapterCount > 0 && output.ChapterCount != source.ChapterCount)
             notes.Add($"Chapters not fully kept ({output.ChapterCount} of {source.ChapterCount}).");
         return (null, notes);
     }

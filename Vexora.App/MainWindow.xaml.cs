@@ -733,6 +733,14 @@ public partial class MainWindow : Window
         if (new RemuxWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowClip(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        var window = new ClipWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this };
+        window.ShowDialog();
+        if (window.Added > 0) OpenConversionQueue();
+    }
+
     private RecordingLibraryService? _recordings; private RecordingsWindow? _recordingsWin;
 
     private void ShowRecordings(object s, RoutedEventArgs e)

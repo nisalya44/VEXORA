@@ -87,3 +87,12 @@ If VEXORA is killed mid-conversion, a hidden-style `.vexora-*.vxpart` file can r
 - Each file starts with the recommended streams for the chosen container. Highlight a file to change its ticks; they apply to that file only and are kept if you change the container. *Reset file* and *Reset all* return to the recommendation.
 - Every file becomes its own queue job (one per subtitle stream for SRT/ASS/VTT). A file that cannot be queued is listed with the reason and the others are still added; a job that fails later does not stop the queue.
 - Names that already exist, or are already claimed by a queued job, get a number such as `film_remux (2).mkv`. Sources are never overwritten.
+
+## Lossless trim / clip extraction (Phase 5G)
+**Media > Trim / Extract Clip...** copies part of one local file with `-c copy`. Nothing is re-encoded.
+
+- Enter start and end as `HH:MM:SS.fff`, `MM:SS` or seconds, pick streams and a container, then *Add to queue*. The window stays open so you can queue more clips.
+- **Not frame-accurate.** Video can only start on a keyframe, so the clip begins at the last keyframe at or before your start, sometimes several seconds early. The window shows that point. The end can be off by a few frames, and sound by one audio packet.
+- Subtitles already on screen when the clip begins may be missing.
+- Cover art and standalone subtitle files are not available for clips. MPEG-TS sources seek less precisely; a clip whose picture would start late is rejected.
+- The output is probed (streams, codecs, duration) before it is saved. Existing names get a number; the source is never changed.
