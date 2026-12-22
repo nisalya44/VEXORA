@@ -62,6 +62,8 @@ public sealed record RemuxSettings
     /// <summary>Re-encode the clip for exact boundaries. False, as in older saved jobs, is a lossless stream copy.</summary>
     public bool FrameAccurate { get; init; }
     public ClipAudioCodec AudioCodec { get; init; }
+    /// <summary>Changed metadata fields. Null for every job that is not a metadata edit.</summary>
+    public IReadOnlyDictionary<string, string>? TagEdits { get; init; }
 }
 
 /// <summary>What the engine needs to build the arguments: validated streams in source order.</summary>
@@ -70,6 +72,8 @@ public sealed record RemuxPlan(IReadOnlyList<MediaStreamInfo> Streams, bool Keep
     public ClipPlan? Clip { get; init; }
     /// <summary>Null means stream copy.</summary>
     public ExactEncode? Exact { get; init; }
+    /// <summary>Set for a metadata edit.</summary>
+    public TagPlan? Edit { get; init; }
 }
 
 public static class RemuxRules
@@ -144,6 +148,9 @@ public static class RemuxRules
     {
         if (!IsContainer(p)) return "Remuxing needs a remux container.";
         if (s.Streams is not { Count: > 0 }) return "Choose at least one stream.";
+        if (MetadataRules.IsTagPreset(p) != (s.TagEdits != null)) return "The metadata settings do not suit this format.";
+        if (s.TagEdits != null && (s.Clip != null || s.FrameAccurate)) return "A metadata edit cannot also cut or re-encode.";
+        if (s.TagEdits != null) return MetadataRules.Validate(s.TagEdits, p);
         if (s.Streams.Any(x => x == null || x.Index < 0) || s.Streams.Select(x => x.Index).Distinct().Count() != s.Streams.Count)
             return "The stream selection is not valid.";
         if (IsSubtitleFile(p) && s.Streams.Count != 1) return "A subtitle file holds exactly one subtitle stream.";
@@ -163,6 +170,7 @@ public static class RemuxRules
         EncodingSelection? encoding = null)
     {
         if (Validate(s, p) is { } bad) return (null, bad);
+        if (s.TagEdits != null) return MetadataRules.Plan(p, s, source);
         if (s.FrameAccurate && ExactClipRules.Validate(s, encoding) is { } exact) return (null, exact);
         var chosen = new List<MediaStreamInfo>();
         foreach (var pick in s.Streams.OrderBy(x => x.Index))
@@ -190,6 +198,7 @@ public static class RemuxRules
     /// <summary>Compares the real output with the plan. An error means the output must be thrown away.</summary>
     public static (string? Error, IReadOnlyList<string> Notes) Verify(ConversionPreset p, RemuxPlan plan, SourceProbe source, SourceProbe output)
     {
+        if (plan.Edit is { } edit) return MetadataRules.Verify(p, edit, source, output);
         var notes = new List<string>();
         // MP4 and MOV store chapters as an extra data track; that is not an unselected stream.
         var got = output.Streams.Where(s => !(s.Type == MediaStreamType.Data && s.Codec == "bin_data" && plan.KeepChapters

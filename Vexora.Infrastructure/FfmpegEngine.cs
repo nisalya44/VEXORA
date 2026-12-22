@@ -215,7 +215,8 @@ public sealed class FfmpegEngine : IConversionEngine
         return times;
     }
 
-    public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false)
+    public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false,
+        IReadOnlyDictionary<int, string>? coverFiles = null)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file", "-i", "file:" + source };
@@ -227,20 +228,45 @@ public sealed class FfmpegEngine : IConversionEngine
             // Some FFmpeg versions keep sound from before an MPEG-TS seek point. As an output option, -ss drops it.
             if (remux.Clip is { DropPreRoll: true }) a.AddRange(new[] { "-ss", "0" });
             if (remux.Clip is { } cut) a.AddRange(new[] { "-t", cut.Length.ToString("0.######", CultureInfo.InvariantCulture), "-avoid_negative_ts", "make_zero" });
-            foreach (var s in remux.Streams) a.AddRange(new[] { "-map", "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
+            // Matroska cover art is extracted first and attached again: a plain copy would turn it into a video track.
+            var covers = remux.Streams.Where(s => coverFiles?.ContainsKey(s.Index) == true).ToList();
+            var mapped = remux.Streams.Where(s => !covers.Contains(s)).ToList();
+            foreach (var s in mapped) a.AddRange(new[] { "-map", "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
             if (remux.Exact == null) a.AddRange(new[] { "-c", "copy" });
             else a.AddRange(ExactClipRules.CodecArguments(p, remux));
             a.AddRange(new[] { "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
-            for (int n = 0; n < remux.Streams.Count; n++)
+            for (int n = 0; n < mapped.Count; n++)
             {
-                var s = remux.Streams[n];
+                var s = mapped[n];
                 // Languages, titles and file names of attachments stay even when file metadata is dropped.
                 if (!remux.KeepMetadata) a.AddRange(new[] { $"-map_metadata:s:{n}", "0:s:" + s.Index.ToString(CultureInfo.InvariantCulture) });
                 if (s.Type != MediaStreamType.Attachment)
                     a.AddRange(new[] { $"-disposition:{n}", s.Dispositions.Count == 0 ? "0" : string.Join('+', s.Dispositions) });
             }
+            for (int n = 0; n < covers.Count; n++)
+            {
+                var png = covers[n].Codec == "png";
+                var at = (mapped.Count + n).ToString(CultureInfo.InvariantCulture);
+                a.AddRange(new[] { "-attach", "file:" + coverFiles![covers[n].Index],
+                    $"-metadata:s:{at}", "mimetype=" + (png ? "image/png" : "image/jpeg"),
+                    $"-metadata:s:{at}", "filename=" + (covers[n].Tags.TryGetValue("filename", out var file) ? file : png ? "cover.png" : "cover.jpg") });
+            }
+            if (remux.Edit is { } edit)
+                foreach (var (key, value) in edit.Edits)
+                {
+                    // Remove the other spellings, so a player cannot keep showing the old value.
+                    var names = key switch { "date" => new[] { "year", "DATE_RELEASED" }, "track" => new[] { "tracknumber", "PART_NUMBER" }, _ => Array.Empty<string>() };
+                    var targets = MetadataRules.TagsOnStream(edit.Extension)
+                        ? mapped.Select((s, n) => (s, n)).Where(x => x.s.Type == MediaStreamType.Audio).Select(x => $"-metadata:s:{x.n}").ToArray()
+                        : new[] { "-metadata" };
+                    foreach (var target in targets)
+                    {
+                        a.AddRange(new[] { target, key + "=" + value });
+                        foreach (var other in names) a.AddRange(new[] { target, other + "=" });
+                    }
+                }
             if (p.Muxer == "matroska") a.AddRange(new[] { "-default_mode", "passthrough" });
-            if (p.Muxer is "mp4" or "mov") a.AddRange(new[] { "-movflags", "+faststart" });
+            if (p.Muxer is "mp4" or "mov" || p.Muxer == "ipod" && p.Remux.Edit != null) a.AddRange(new[] { "-movflags", "+faststart" });
         }
         else if (p.AudioStream is { } stream)
         {
@@ -268,14 +294,38 @@ public sealed class FfmpegEngine : IConversionEngine
     {
         double done = 0; double? speed = null;
         bool cover = preset.FromAudio && (await ProbeAsync(source, ct).ConfigureAwait(false))?.HasCover == true;
-        var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover), line =>
+        var covers = new Dictionary<int, string>();
+        try
         {
-            ConversionRules.ReadProgressLine(line, ref done, ref speed, out bool end);
-            if (end) progress(done, speed);
-        }, ct).ConfigureAwait(false);
-        if (r.Code == 0) return new(true, "");
-        var error = string.Join(" ", r.Err.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(3));
-        return new(false, error.Length > 0 ? error : $"FFmpeg exited with code {r.Code}.");
+            if (preset.Remux is { Edit: not null } plan && preset.Muxer is "matroska" or "webm")
+                foreach (var art in plan.Streams.Where(s => s.IsAttachedPicture))
+                {
+                    var i = art.Index.ToString(CultureInfo.InvariantCulture);
+                    var file = tempOutput + ".cover" + i;
+                    covers[art.Index] = file;
+                    var got = await RunAsync(_ffmpeg, new[] { "-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "file:" + source,
+                        "-map", "0:" + i, "-c", "copy", "-frames:v", "1", "-update", "1", "-f", "image2", "-y", "file:" + file }, null, ct).ConfigureAwait(false);
+                    if (got.Code != 0) return new(false, "The cover art could not be preserved. " + LastLines(got.Code, got.Err));
+                }
+            var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover, covers), line =>
+            {
+                ConversionRules.ReadProgressLine(line, ref done, ref speed, out bool end);
+                if (end) progress(done, speed);
+            }, ct).ConfigureAwait(false);
+            return r.Code == 0 ? new(true, "") : new(false, LastLines(r.Code, r.Err));
+        }
+        finally
+        {
+            foreach (var file in covers.Values)
+                try { File.Delete(file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a leftover temporary picture is harmless */ }
+        }
+    }
+
+    private static string LastLines(int code, string err)
+    {
+        var error = string.Join(" ", err.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(3));
+        return error.Length > 0 ? error : $"FFmpeg exited with code {code}.";
     }
 
     private static async Task<(int Code, string Out, string Err)> RunAsync(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct)

@@ -338,7 +338,7 @@ public sealed class ConversionService
                 var copy = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
                     (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, length)), ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (!copy.Success) return End(ConversionState.Failed, "Remux failed. " + copy.Error);
+                if (!copy.Success) return End(ConversionState.Failed, (plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
                 Move(ConversionState.Validating);
                 if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "FFmpeg produced no output.");
                 var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
@@ -348,7 +348,7 @@ public sealed class ConversionService
                 ct.ThrowIfCancellationRequested();
                 File.Move(temp, r.Output, r.Overwrite);
                 temp = null;
-                return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Stream copy completed (no re-encoding).")));
+                return End(ConversionState.Completed, string.Join(" ", remarks.Prepend(plan.Edit != null ? "Metadata saved and verified (no re-encoding)." : "Stream copy completed (no re-encoding).")));
             }
             if (!ConversionPresets.Fits(r.Preset, source))
                 return End(ConversionState.Failed, ConversionPresets.WhyNot(r.Preset, source));

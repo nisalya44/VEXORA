@@ -104,3 +104,12 @@ In **Media > Trim / Extract Clip...** choose *Frame-accurate* to re-encode the c
 - Subtitles already on screen when the clip begins may be missing.
 - Cover art and standalone subtitle files are not available for clips. MPEG-TS sources seek less precisely; a clip whose picture would start late is rejected.
 - The output is probed (streams, codecs, duration) before it is saved. Existing names get a number; the source is never changed.
+
+## Metadata editor (Phase 6A)
+**Media > Edit Metadata...** edits title, artist, album, album artist, genre, year/date, track number and comment of one local file. It needs FFmpeg.
+It always saves a new `name_tagged` copy by stream copy and checks it with FFprobe. Streams, chapters, attachments and cover art are kept, or the save fails.
+
+- Supported: MP4, M4V, M4A, M4B, MOV, MKV, MKA, WebM, MP3, FLAC, OGG, OGA, Opus, WAV.
+- MOV cannot store album artist or track number. WAV cannot store album artist.
+- Refused: Ogg/Opus with cover art, files with data tracks (common in camera and phone MOV/MP4), AVI, TS and other types.
+- Other tags that the container drops are listed in the result message.
