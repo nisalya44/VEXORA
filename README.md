@@ -78,3 +78,12 @@ If VEXORA is killed mid-conversion, a hidden-style `.vexora-*.vxpart` file can r
 
 - **Subtitle export:** SubRip to `.srt`, ASS/SSA to `.ass`, WebVTT to `.vtt`, one file per stream. There is no text conversion or OCR, so bitmap subtitles can only stay in MKV (or TS for DVB).
 - **Queue:** remux jobs use the same persistent queue. The stream selection and container are saved with the job. The output is probed before it replaces or becomes the destination; anything that could not be preserved is reported in the job message.
+
+## Batch remux (Phase 5F)
+**Media > Remux / Export...** accepts several files at once.
+
+- *Add files* and *Remove file* work until you press *Add to queue*. Each file is analysed separately and shows its own status.
+- The output container, destination folder and metadata/chapter options are shared.
+- Each file starts with the recommended streams for the chosen container. Highlight a file to change its ticks; they apply to that file only and are kept if you change the container. *Reset file* and *Reset all* return to the recommendation.
+- Every file becomes its own queue job (one per subtitle stream for SRT/ASS/VTT). A file that cannot be queued is listed with the reason and the others are still added; a job that fails later does not stop the queue.
+- Names that already exist, or are already claimed by a queued job, get a number such as `film_remux (2).mkv`. Sources are never overwritten.

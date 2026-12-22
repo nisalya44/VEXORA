@@ -250,6 +250,49 @@ public sealed class ConversionQueueService
         bool keepMetadata = true, bool keepChapters = true)
     {
         var rejected = new List<(string, string)>();
+        int added;
+        lock (_gate)
+        {
+            added = QueueRemux(source, probe, streams, container, folder, keepMetadata, keepChapters, rejected);
+            if (added > 0) Save();
+        }
+        if (added > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    /// <summary>
+    /// Queues one independent job per source (per subtitle stream for subtitle files), saving once.
+    /// A file that cannot be queued is reported and does not stop the others.
+    /// </summary>
+    public (int Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddRemuxBatch(
+        IEnumerable<RemuxBatchItem> items, ConversionPreset container, string folder, bool keepMetadata = true, bool keepChapters = true)
+    {
+        var rejected = new List<(string, string)>();
+        int added = 0;
+        lock (_gate)
+        {
+            foreach (var item in items)
+            {
+                try
+                {
+                    if (item.Problem(container) is { } why) rejected.Add((item.Source, why));
+                    else added += QueueRemux(item.Source, item.Probe!, item.Selection(container), container, folder, keepMetadata, keepChapters, rejected);
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+                {
+                    rejected.Add((item.Source, "The path is not valid: " + ex.Message));
+                }
+            }
+            if (added > 0) Save();
+        }
+        if (added > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    // Caller holds _gate and saves.
+    private int QueueRemux(string source, SourceProbe probe, IReadOnlyList<MediaStreamInfo> streams, ConversionPreset container,
+        string folder, bool keepMetadata, bool keepChapters, List<(string, string)> rejected)
+    {
         int added = 0;
         var groups = RemuxRules.IsSubtitleFile(container) ? streams.Select(s => new[] { s }).ToList()
             : new List<MediaStreamInfo[]> { streams.OrderBy(s => s.Index).ToArray() };
@@ -260,23 +303,18 @@ public sealed class ConversionQueueService
             if (plan != null && !(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) why = "The output folder does not exist.";
             else if (plan != null && !File.Exists(source)) why = "The file was not found.";
             if (why != null) { rejected.Add((source, why)); continue; }
-            lock (_gate)
-            {
-                if (_jobs.Any(j => Active(j) && j.PresetId == container.Id && j.Remux is { } old
-                        && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
-                        && old.Streams.Select(x => x.Index).SequenceEqual(settings.Streams.Select(x => x.Index))
-                        && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
-                        && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
-                { rejected.Add((source, "Already in the queue.")); continue; }
-                var output = PreviewRemuxOutput(source, RemuxRules.IsSubtitleFile(container) ? group[0] : null, container, folder);
-                _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = container.Id, Remux = settings,
-                    SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
-                added++;
-                Save();
-            }
+            if (_jobs.Any(j => Active(j) && j.PresetId == container.Id && j.Remux is { } old
+                    && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                    && old.Streams.Select(x => x.Index).SequenceEqual(settings.Streams.Select(x => x.Index))
+                    && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
+                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+            { rejected.Add((source, "Already in the queue.")); continue; }
+            var output = PreviewRemuxOutput(source, RemuxRules.IsSubtitleFile(container) ? group[0] : null, container, folder);
+            _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = container.Id, Remux = settings,
+                SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
+            added++;
         }
-        if (added > 0) Changed?.Invoke();
-        return (added, rejected);
+        return added;
     }
 
     /// <summary>Runs every pending job, in order.</summary>
