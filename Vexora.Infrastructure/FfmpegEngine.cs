@@ -222,6 +222,12 @@ public sealed class FfmpegEngine : IConversionEngine
             "-protocol_whitelist", "file", "-i", "file:" + source };
         if (p.Remux is { } remux)
         {
+            var art = remux.Art?.Edit;
+            bool matroska = p.Muxer is "matroska" or "webm";
+            // Outside Matroska a new picture is a second input. Index -1 stands for it.
+            string? picture = null;
+            if (art != null && art.Action != ArtworkAction.Remove) picture = coverFiles![-1];
+            if (picture != null && !matroska) a.AddRange(new[] { "-f", art!.Png ? "png_pipe" : "jpeg_pipe", "-i", "file:" + picture });
             // Input seeking: it has to come before -i.
             if (remux.Clip is { Seek: > 0 } from) a.InsertRange(a.IndexOf("-i"), new[] { "-ss", from.Seek.ToString("0.######", CultureInfo.InvariantCulture) });
             if (remux.Clip is { Trim: > 0 } lead) a.AddRange(new[] { "-ss", lead.Trim.ToString("0.######", CultureInfo.InvariantCulture) });
@@ -229,9 +235,21 @@ public sealed class FfmpegEngine : IConversionEngine
             if (remux.Clip is { DropPreRoll: true }) a.AddRange(new[] { "-ss", "0" });
             if (remux.Clip is { } cut) a.AddRange(new[] { "-t", cut.Length.ToString("0.######", CultureInfo.InvariantCulture), "-avoid_negative_ts", "make_zero" });
             // Matroska cover art is extracted first and attached again: a plain copy would turn it into a video track.
-            var covers = remux.Streams.Where(s => coverFiles?.ContainsKey(s.Index) == true).ToList();
-            var mapped = remux.Streams.Where(s => !covers.Contains(s)).ToList();
-            foreach (var s in mapped) a.AddRange(new[] { "-map", "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
+            var streams = remux.Streams.Where(s => art?.Action != ArtworkAction.Remove || s.Index != art.Target).ToList();
+            if (art?.Action == ArtworkAction.Add)
+                streams.Add(new MediaStreamInfo(-1, MediaStreamType.AttachedPicture, art.Png ? "png" : "mjpeg")
+                    { Dispositions = new[] { "attached_pic" }, Tags = new Dictionary<string, string> { ["comment"] = "Cover (front)" } });
+            bool IsNew(MediaStreamInfo s) => art != null && art.Action != ArtworkAction.Remove && (s.Index == -1 || s.Index == art.Target);
+            var covers = streams.Where(s => matroska && (coverFiles?.ContainsKey(s.Index) == true || IsNew(s))).ToList();
+            var mapped = streams.Where(s => !covers.Contains(s)).ToList();
+            for (int n = 0; n < mapped.Count; n++)
+            {
+                var s = mapped[n];
+                a.AddRange(new[] { "-map", IsNew(s) ? "1:v:0" : "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
+                if (!IsNew(s)) continue;
+                foreach (var key in new[] { "comment", "title" })      // keep the replaced picture's description
+                    if (s.Tags.TryGetValue(key, out var text)) a.AddRange(new[] { $"-metadata:s:{n}", key + "=" + text });
+            }
             if (remux.Exact == null) a.AddRange(new[] { "-c", "copy" });
             else a.AddRange(ExactClipRules.CodecArguments(p, remux));
             a.AddRange(new[] { "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
@@ -245,11 +263,15 @@ public sealed class FfmpegEngine : IConversionEngine
             }
             for (int n = 0; n < covers.Count; n++)
             {
-                var png = covers[n].Codec == "png";
+                var added = IsNew(covers[n]);
+                var png = added ? art!.Png : covers[n].Codec == "png";
+                var name = covers[n].Tags.TryGetValue("filename", out var old) ? old : "cover";
+                if (added) name = Path.GetFileNameWithoutExtension(name) + (png ? ".png" : ".jpg");
+                else if (!covers[n].Tags.ContainsKey("filename")) name += png ? ".png" : ".jpg";
                 var at = (mapped.Count + n).ToString(CultureInfo.InvariantCulture);
-                a.AddRange(new[] { "-attach", "file:" + coverFiles![covers[n].Index],
+                a.AddRange(new[] { "-attach", "file:" + (added ? picture! : coverFiles![covers[n].Index]),
                     $"-metadata:s:{at}", "mimetype=" + (png ? "image/png" : "image/jpeg"),
-                    $"-metadata:s:{at}", "filename=" + (covers[n].Tags.TryGetValue("filename", out var file) ? file : png ? "cover.png" : "cover.jpg") });
+                    $"-metadata:s:{at}", "filename=" + name });
             }
             if (remux.Edit is { } edit)
                 foreach (var (key, value) in edit.Edits)
@@ -266,7 +288,7 @@ public sealed class FfmpegEngine : IConversionEngine
                     }
                 }
             if (p.Muxer == "matroska") a.AddRange(new[] { "-default_mode", "passthrough" });
-            if (p.Muxer is "mp4" or "mov" || p.Muxer == "ipod" && p.Remux.Edit != null) a.AddRange(new[] { "-movflags", "+faststart" });
+            if (p.Muxer is "mp4" or "mov" || p.Muxer == "ipod" && (p.Remux.Edit != null || p.Remux.Art != null)) a.AddRange(new[] { "-movflags", "+faststart" });
         }
         else if (p.AudioStream is { } stream)
         {
@@ -297,8 +319,16 @@ public sealed class FfmpegEngine : IConversionEngine
         var covers = new Dictionary<int, string>();
         try
         {
-            if (preset.Remux is { Edit: not null } plan && preset.Muxer is "matroska" or "webm")
-                foreach (var art in plan.Streams.Where(s => s.IsAttachedPicture))
+            if (preset.Remux?.Art?.Edit is { Image: { } chosen } change)
+            {
+                // Work from our own copy, checked against what the user picked.
+                var data = await File.ReadAllBytesAsync(chosen, ct).ConfigureAwait(false);
+                if (ArtworkRules.Hash(data) != change.ImageSha256) return new(false, "The image changed since it was chosen.");
+                covers[-1] = tempOutput + (change.Png ? ".art.png" : ".art.jpg");
+                await File.WriteAllBytesAsync(covers[-1], data, ct).ConfigureAwait(false);
+            }
+            if (preset.Remux is { } plan && (plan.Edit != null || plan.Art != null) && preset.Muxer is "matroska" or "webm")
+                foreach (var art in plan.Streams.Where(s => s.IsAttachedPicture && s.Index != plan.Art?.Edit.Target))
                 {
                     var i = art.Index.ToString(CultureInfo.InvariantCulture);
                     var file = tempOutput + ".cover" + i;
@@ -321,6 +351,27 @@ public sealed class FfmpegEngine : IConversionEngine
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a leftover temporary picture is harmless */ }
         }
     }
+
+    public async Task<byte[]?> PictureAsync(string path, int stream, CancellationToken ct)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"vexora-{Guid.NewGuid():N}.picture");
+        try
+        {
+            // rawvideo writes the stored packet as it is: the original JPEG or PNG.
+            var r = await RunAsync(_ffmpeg, new[] { "-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "file:" + path,
+                "-map", "0:" + stream.ToString(CultureInfo.InvariantCulture), "-c", "copy", "-frames:v", "1", "-f", "rawvideo", "-y", "file:" + file }, null, ct).ConfigureAwait(false);
+            return r.Code == 0 && File.Exists(file) && new FileInfo(file).Length > 0 ? await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false) : null;
+        }
+        finally
+        {
+            try { File.Delete(file); }     // only our own temporary file
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    public async Task<bool> DecodesAsync(string image, bool png, CancellationToken ct) =>
+        (await RunAsync(_ffmpeg, new[] { "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode", "-protocol_whitelist", "file",
+            "-f", png ? "png_pipe" : "jpeg_pipe", "-i", "file:" + image, "-f", "null", "-" }, null, ct).ConfigureAwait(false)).Code == 0;
 
     private static string LastLines(int code, string err)
     {

@@ -1,0 +1,56 @@
+<Window x:Class="Vexora.App.ArtworkWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Embedded Artwork" Width="760" Height="640" MinWidth="620" MinHeight="500" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
+  <DockPanel Margin="16">
+    <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="EMBEDDED ARTWORK  •  saves a new copy, no re-encoding" Style="{DynamicResource SectionLabel}"/>
+      <DockPanel Margin="0,8,0,0">
+        <Button x:Name="OpenButton" DockPanel.Dock="Right" Content="Open file..." Style="{DynamicResource PillButton}" Click="SelectFile" IsEnabled="False"/>
+        <TextBox x:Name="SourceBox" IsReadOnly="True" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
+      </DockPanel>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom">
+      <TextBlock Text="DESTINATION FOLDER" Style="{DynamicResource SectionLabel}" Margin="0,8,0,0"/>
+      <DockPanel Margin="0,4,0,0">
+        <Button DockPanel.Dock="Right" Content="Choose..." Style="{DynamicResource PillButton}" Click="BrowseFolder"/>
+        <TextBox x:Name="FolderBox" VerticalContentAlignment="Center" Margin="0,0,8,0" TextChanged="FolderChanged"/>
+      </DockPanel>
+      <ProgressBar x:Name="Bar" Height="6" Margin="0,10,0,0" Maximum="100"/>
+      <TextBlock x:Name="Status" Margin="0,8,0,0" MaxHeight="72" TextWrapping="Wrap"/>
+      <WrapPanel HorizontalAlignment="Right" Margin="0,10,0,0">
+        <Button Content="Close" Style="{DynamicResource PillButton}" IsCancel="True"/>
+        <Button Content="Open queue" Style="{DynamicResource PillButton}" Click="ShowQueue"/>
+        <Button x:Name="SaveButton" Content="Save copy" Style="{DynamicResource PillButton}" Click="Save" IsEnabled="False"/>
+      </WrapPanel>
+    </StackPanel>
+    <Grid Margin="0,12,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <DockPanel Margin="0,0,8,0">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="CURRENT" Style="{DynamicResource SectionLabel}"/>
+          <ComboBox x:Name="PictureList" Margin="0,6,0,0" SelectionChanged="PictureChanged" Visibility="Collapsed"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+          <TextBlock x:Name="CurrentInfo" Margin="0,6" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+          <WrapPanel>
+            <Button x:Name="ExtractButton" Content="Extract..." Style="{DynamicResource PillButton}" Click="Extract" IsEnabled="False"/>
+            <Button x:Name="RemoveButton" Content="Remove" Style="{DynamicResource PillButton}" Click="Remove" IsEnabled="False"/>
+          </WrapPanel>
+        </StackPanel>
+        <Border Margin="0,6,0,0" Background="{DynamicResource Surface}" CornerRadius="8" Padding="8"><Image x:Name="CurrentImage"/></Border>
+      </DockPanel>
+      <DockPanel Grid.Column="1" Margin="8,0,0,0">
+        <TextBlock DockPanel.Dock="Top" Text="AFTER SAVING" Style="{DynamicResource SectionLabel}"/>
+        <StackPanel DockPanel.Dock="Bottom">
+          <TextBlock x:Name="NewInfo" Margin="0,6" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+          <WrapPanel>
+            <Button x:Name="ChooseButton" Content="Add image..." Style="{DynamicResource PillButton}" Click="ChooseImage" IsEnabled="False"/>
+            <Button x:Name="UndoButton" Content="Undo" Style="{DynamicResource PillButton}" Click="Undo" IsEnabled="False"/>
+          </WrapPanel>
+        </StackPanel>
+        <Border Margin="0,6,0,0" Background="{DynamicResource Surface}" CornerRadius="8" Padding="8"><Image x:Name="NewImage"/></Border>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</Window>
