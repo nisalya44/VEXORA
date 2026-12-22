@@ -30,6 +30,9 @@ public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeco
     /// <summary>Every stream, including subtitles, cover art and attachments.</summary>
     public IReadOnlyList<MediaStreamInfo> Streams { get; init; } = Array.Empty<MediaStreamInfo>();
     public int ChapterCount { get; init; }
+    /// <summary>The container's first timestamp; MPEG-TS rarely starts at zero.</summary>
+    public double StartSeconds { get; init; }
+    public bool IsTransportStream { get; init; }
     public IReadOnlyList<AudioTrackInfo> AudioTracks { get; init; } = Array.Empty<AudioTrackInfo>();
     public IReadOnlyDictionary<string, string> Tags { get; init; } = new Dictionary<string, string>();
     public int? CoverIndex { get; init; }
@@ -62,6 +65,8 @@ public interface IConversionEngine
     Task<EngineCapabilities> GetCapabilitiesAsync(CancellationToken ct);
     /// <summary>Null when the file cannot be read as media.</summary>
     Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct);
+    /// <summary>The last keyframe of a video stream at or before a time, or null when it cannot be found.</summary>
+    Task<Keyframe?> KeyframeBeforeAsync(string path, SourceProbe source, int stream, double seconds, CancellationToken ct) => Task.FromResult<Keyframe?>(null);
     /// <summary>Writes to <paramref name="tempOutput"/>. Cancellation must stop the encoder before the task ends.</summary>
     Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct);
 }
@@ -237,10 +242,24 @@ public sealed class ConversionService
                 if (plan == null) return End(ConversionState.Failed, why!);
                 var target = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
                 long bytes = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Seconds, r.Preset);
+                // A clip needs only its share of the file, with a generous margin for the keyframe lead-in.
+                if (remux.Clip is { } part && source.Seconds is > 0)
+                    bytes = (long)(new FileInfo(r.Source).Length * Math.Clamp((part.End - part.Start + 30) / source.Seconds.Value, 0, 1)) + 50L * 1024 * 1024;
                 if (_freeBytes(target) is { } space && space < bytes)
                     return End(ConversionState.Failed, $"Not enough disk space: about {bytes / 1048576:N0} MB needed, {space / 1048576:N0} MB free.");
+                if (remux.Clip is { } range)
+                {
+                    if (ClipRules.Validate(range, source.Seconds) is { } badRange) return End(ConversionState.Failed, badRange);
+                    Keyframe? key = null;
+                    if (plan.Streams.FirstOrDefault(s => s.Type == MediaStreamType.Video) is { } picture)
+                    {
+                        key = await _engine.KeyframeBeforeAsync(r.Source, source, picture.Index, range.Start, ct).ConfigureAwait(false);
+                        if (key == null) return End(ConversionState.Failed, "No keyframe was found before the start, so a reliable copy is not possible.");
+                    }
+                    plan = plan with { Clip = ClipRules.Plan(range, key, source.IsTransportStream) };
+                }
                 temp = ConversionRules.TempPath(r.Output);
-                var length = RemuxRules.Expected(plan, source);
+                var length = plan.Clip is { } cut ? cut.Seek + cut.Length - cut.ActualStart : RemuxRules.Expected(plan, source);
                 Move(ConversionState.Converting);
                 var copy = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
                     (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, length)), ct).ConfigureAwait(false);

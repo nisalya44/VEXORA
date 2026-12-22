@@ -71,6 +71,8 @@ public sealed class FfmpegEngine : IConversionEngine
             static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             static double? Seconds(JsonElement e) => double.TryParse(Text(e, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d > 0 ? d : null;
 
+            static double Start(JsonElement root) => root.TryGetProperty("format", out var x)
+                && double.TryParse(Text(x, "start_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var at) ? at : 0;
             bool video = false, audio = false, cover = false; double? vs = null, asec = null;
             var parts = new List<string>();
             var tracks = new List<AudioTrackInfo>();
@@ -101,6 +103,7 @@ public sealed class FfmpegEngine : IConversionEngine
                 return new MediaStreamInfo(index, kind, Text(s, "codec_name") ?? "unknown")
                 {
                     Profile = Text(s, "profile"),
+                    StartSeconds = double.TryParse(Text(s, "start_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var first) ? first : null,
                     Language = language is null or "und" or "" ? null : language,
                     Title = tags.GetValueOrDefault("title"),
                     IsDefault = set.Contains("default"), IsForced = set.Contains("forced"), Dispositions = set, Tags = tags,
@@ -160,10 +163,35 @@ public sealed class FfmpegEngine : IConversionEngine
             return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video)
             {
                 Streams = all, ChapterCount = doc.RootElement.TryGetProperty("chapters", out var chapters) ? chapters.GetArrayLength() : 0,
+                StartSeconds = Start(doc.RootElement), IsTransportStream = doc.RootElement.TryGetProperty("format", out var kind) && Text(kind, "format_name") == "mpegts",
                 AudioTracks = tracks, Tags = fileTags, CoverIndex = coverIndex, CoverCodec = coverCodec,
             };
         }
         catch (JsonException) { return null; }
+    }
+
+    public async Task<Keyframe?> KeyframeBeforeAsync(string path, SourceProbe source, int stream, double seconds, CancellationToken ct)
+    {
+        double target = source.StartSeconds + seconds + 0.05;     // the first frame often sits a few ms after zero
+        static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+        // Look in a short window first; widen to the whole lead-up only for files with very long keyframe gaps.
+        foreach (var from in new[] { Math.Max(0, target - 30), 0 })
+        {
+            Keyframe? best = null;
+            var r = await RunAsync(_ffprobe, new[] { "-v", "error", "-protocol_whitelist", "file", "-select_streams", stream.ToString(CultureInfo.InvariantCulture),
+                "-read_intervals", N(from) + "%" + N(target + 1), "-show_entries", "packet=pts_time,dts_time,flags", "-of", "compact=p=0", "file:" + path },
+                line =>
+                {
+                    var f = line.Split('|').Select(x => x.Split('=', 2)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
+                    if (!f.GetValueOrDefault("flags", "").StartsWith('K')
+                        || !double.TryParse(f.GetValueOrDefault("pts_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var pts) || pts > target) return;
+                    if (!double.TryParse(f.GetValueOrDefault("dts_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var dts)) dts = pts;
+                    if (best == null || pts - source.StartSeconds > best.Pts) best = new(pts - source.StartSeconds, dts - source.StartSeconds);
+                }, ct).ConfigureAwait(false);
+            if (r.Code != 0) return null;
+            if (best != null) return best;
+        }
+        return null;
     }
 
     public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false)
@@ -172,6 +200,11 @@ public sealed class FfmpegEngine : IConversionEngine
             "-protocol_whitelist", "file", "-i", "file:" + source };
         if (p.Remux is { } remux)
         {
+            // Input seeking: it has to come before -i.
+            if (remux.Clip is { Seek: > 0 } from) a.InsertRange(a.IndexOf("-i"), new[] { "-ss", from.Seek.ToString("0.######", CultureInfo.InvariantCulture) });
+            // Some FFmpeg versions keep sound from before an MPEG-TS seek point. As an output option, -ss drops it.
+            if (remux.Clip is { DropPreRoll: true }) a.AddRange(new[] { "-ss", "0" });
+            if (remux.Clip is { } cut) a.AddRange(new[] { "-t", cut.Length.ToString("0.######", CultureInfo.InvariantCulture), "-avoid_negative_ts", "make_zero" });
             foreach (var s in remux.Streams) a.AddRange(new[] { "-map", "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
             a.AddRange(new[] { "-c", "copy", "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
             for (int n = 0; n < remux.Streams.Count; n++)

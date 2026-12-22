@@ -42,6 +42,8 @@ public sealed class ProbeCache
     private sealed class Cached(IConversionEngine inner, ProbeCache cache) : IConversionEngine
     {
         public Task<EngineCapabilities> GetCapabilitiesAsync(CancellationToken ct) => inner.GetCapabilitiesAsync(ct);
+        public Task<Keyframe?> KeyframeBeforeAsync(string path, SourceProbe source, int stream, double seconds, CancellationToken ct) =>
+            inner.KeyframeBeforeAsync(path, source, stream, seconds, ct);
         public Task<EngineResult> RunAsync(string s, string t, ConversionPreset p, Action<double, double?> progress, CancellationToken ct) =>
             inner.RunAsync(s, t, p, progress, ct);
 
@@ -306,7 +308,7 @@ public sealed class ConversionQueueService
             if (_jobs.Any(j => Active(j) && j.PresetId == container.Id && j.Remux is { } old
                     && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
                     && old.Streams.Select(x => x.Index).SequenceEqual(settings.Streams.Select(x => x.Index))
-                    && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
+                    && old.Clip == null && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
                     && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
             { rejected.Add((source, "Already in the queue.")); continue; }
             var output = PreviewRemuxOutput(source, RemuxRules.IsSubtitleFile(container) ? group[0] : null, container, folder);
@@ -315,6 +317,37 @@ public sealed class ConversionQueueService
             added++;
         }
         return added;
+    }
+
+    /// <summary>Queues one clip. A taken file name gets a number; the source is never a possible output.</summary>
+    public (ConversionJob? Job, string? Error) AddClip(string source, SourceProbe probe, IReadOnlyList<MediaStreamInfo> streams,
+        ConversionPreset container, string folder, string fileName, ClipRange range, bool keepMetadata = true, bool keepChapters = true)
+    {
+        var settings = new RemuxSettings { Streams = streams.OrderBy(s => s.Index).Select(RemuxStreamPick.From).ToArray(),
+            KeepMetadata = keepMetadata, KeepChapters = keepChapters, Clip = range };
+        if (RemuxRules.Plan(container, settings, probe).Error is { } why) return (null, why);
+        if (ClipRules.Validate(range, probe.Seconds) is { } badRange) return (null, badRange);
+        var stem = fileName.Trim();
+        if (stem.EndsWith(container.Extension, StringComparison.OrdinalIgnoreCase)) stem = stem[..^container.Extension.Length];
+        if (stem.Trim(' ', '.').Length == 0 || stem.IndexOfAny(new[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*', '\0' }) >= 0)
+            return (null, "The output file name is not valid.");
+        if (!File.Exists(source)) return (null, "The source file was not found.");
+        if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
+        ConversionJob job;
+        lock (_gate)
+        {
+            if (_jobs.Any(j => Active(j) && j.PresetId == container.Id && j.Remux is { } old && old.Clip == range
+                    && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase) && old.Streams.SequenceEqual(settings.Streams)
+                    && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
+                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+                return (null, "That clip is already in the queue.");
+            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, stem, container.Extension), PresetId = container.Id,
+                Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+            _jobs.Add(job);
+            Save();
+        }
+        Changed?.Invoke();
+        return (job, null);
     }
 
     /// <summary>Runs every pending job, in order.</summary>

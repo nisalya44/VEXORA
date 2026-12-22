@@ -15,6 +15,7 @@ public partial class ConversionQueueWindow : Window
         public string Source => Path.GetFileName(Job.Source);
         public string Output => Path.GetFileName(Job.Output);
         public string Format => Job.PresetId.ToUpperInvariant() + (Job.Encoding is { } e ? " · " + e.Name : "")
+            + (Job.Remux?.Clip is { } c ? $" · clip {ClipRules.Format(c.Start)} – {ClipRules.Format(c.End)}" : "")
             + (Job.Remux is { } x ? $" · copy {x.Streams.Count} stream(s)" : "")
             + (Job.Audio?.Track is { } t ? $" · stream {t.Index}" + (t.Language is { } l ? $" ({l})" : "") : "");
         public string Size => Job.SizeBytes > 0 ? $"{Job.SizeBytes / 1048576.0:N1} MB" : "";
