@@ -70,6 +70,10 @@ public interface IConversionEngine
     /// <summary>Sorted times of the video frames with from &lt;= time &lt; to, in seconds from the start of the file. Empty when unknown.</summary>
     Task<IReadOnlyList<double>> FrameTimesAsync(string path, SourceProbe source, int stream, double from, double to, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<double>>(Array.Empty<double>());
+    /// <summary>The exact bytes of an embedded picture, or null when they cannot be read.</summary>
+    Task<byte[]?> PictureAsync(string path, int stream, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+    /// <summary>Whether an image decodes completely.</summary>
+    Task<bool> DecodesAsync(string image, bool png, CancellationToken ct) => Task.FromResult(true);
     /// <summary>Writes to <paramref name="tempOutput"/>. Cancellation must stop the encoder before the task ends.</summary>
     Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct);
 }
@@ -298,6 +302,18 @@ public sealed class ConversionService
             var fallback = tried > 1 ? " An earlier hardware attempt failed, so this is the fallback." : "";
             return End(ConversionState.Completed, string.Join(" ", notes.Prepend($"Frame-accurate clip re-encoded{how}.{fallback}")));
         }
+        // Byte for byte: the kept pictures and the new one, nothing else.
+        async Task<bool> PicturesMatchAsync(ArtworkEdit edit, SourceProbe before, string output, SourceProbe after)
+        {
+            async Task<string?> HashOf(string path, int stream) =>
+                await _engine.PictureAsync(path, stream, ct).ConfigureAwait(false) is { } data ? ArtworkRules.Hash(data) : null;
+            var want = new List<string?>();
+            foreach (var p in ArtworkRules.Pictures(before).Where(p => p.Index != edit.Target)) want.Add(await HashOf(r.Source, p.Index).ConfigureAwait(false));
+            if (edit.Action != ArtworkAction.Remove) want.Add(edit.ImageSha256);
+            var got = new List<string?>();
+            foreach (var p in ArtworkRules.Pictures(after)) got.Add(await HashOf(output, p.Index).ConfigureAwait(false));
+            return !want.Contains(null) && want.Order().SequenceEqual(got.Order());
+        }
         Move(ConversionState.Preparing);
         try
         {
@@ -332,22 +348,34 @@ public sealed class ConversionService
                     }
                     plan = plan with { Clip = ClipRules.Plan(range, key, source.IsTransportStream) };
                 }
+                if (plan.Art?.Edit is { Image: { } picked } change)
+                {
+                    var (image, bad) = ArtworkRules.ReadImage(picked);
+                    if (image == null) return End(ConversionState.Failed, bad!);
+                    if (image.Sha256 != change.ImageSha256 || image.Png != change.Png)
+                        return End(ConversionState.Failed, "The image changed since it was chosen. Choose it again.");
+                    if (!await _engine.DecodesAsync(picked, image.Png, ct).ConfigureAwait(false))
+                        return End(ConversionState.Failed, "The image is damaged and cannot be decoded.");
+                }
                 temp = ConversionRules.TempPath(r.Output);
                 var length = plan.Clip is { } cut ? cut.Seek + cut.Length - cut.ActualStart : RemuxRules.Expected(plan, source);
                 Move(ConversionState.Converting);
                 var copy = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
                     (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, length)), ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (!copy.Success) return End(ConversionState.Failed, (plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
+                if (!copy.Success) return End(ConversionState.Failed, (plan.Art != null ? "Saving artwork failed. " : plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
                 Move(ConversionState.Validating);
                 if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "FFmpeg produced no output.");
                 var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
                 if (made == null) return End(ConversionState.Failed, "The output cannot be read.");
                 var (wrong, remarks) = RemuxRules.Verify(r.Preset, plan, source, made);
                 if (wrong != null) return End(ConversionState.Failed, wrong);
+                if (plan.Art is { } art && !await PicturesMatchAsync(art.Edit, source, temp, made).ConfigureAwait(false))
+                    return End(ConversionState.Failed, "The artwork in the output is not what was expected.");
                 ct.ThrowIfCancellationRequested();
                 File.Move(temp, r.Output, r.Overwrite);
                 temp = null;
+                if (plan.Art != null) return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Artwork saved and verified (no re-encoding).")));
                 return End(ConversionState.Completed, string.Join(" ", remarks.Prepend(plan.Edit != null ? "Metadata saved and verified (no re-encoding)." : "Stream copy completed (no re-encoding).")));
             }
             if (!ConversionPresets.Fits(r.Preset, source))

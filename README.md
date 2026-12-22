@@ -121,3 +121,12 @@ It always saves a new `name_tagged` copy by stream copy and checks it with FFpro
 - *Selected file* tab: per field, **Use batch**, **Keep original**, **Set** or **Clear**. Set with an empty box changes nothing.
 - Fields a format cannot store are skipped for that file and listed in its status.
 - Each file gets its own `name_tagged` copy and queue job. A file that fails or cannot be edited does not stop the others.
+
+## Embedded artwork (Phase 6C)
+**Media > Embedded Artwork...** previews, extracts, adds, replaces and removes cover art of one local file. It needs FFmpeg.
+Changes are saved as a new `name_cover` copy by stream copy; the result, including picture bytes, is verified.
+
+- Add, replace, remove, extract: MP3, FLAC, M4A, M4B, MP4, M4V, MKV, MKA.
+- Ogg and Opus: extract and remove only. MOV, WebM, WAV and other types are not supported.
+- New artwork must be JPEG or PNG, up to 20 MB. With several pictures, only the selected one is replaced or removed.
+- Files with data tracks are refused.
