@@ -88,6 +88,14 @@ If VEXORA is killed mid-conversion, a hidden-style `.vexora-*.vxpart` file can r
 - Every file becomes its own queue job (one per subtitle stream for SRT/ASS/VTT). A file that cannot be queued is listed with the reason and the others are still added; a job that fails later does not stop the queue.
 - Names that already exist, or are already claimed by a queued job, get a number such as `film_remux (2).mkv`. Sources are never overwritten.
 
+## Frame-accurate clip extraction (Phase 5H)
+In **Media > Trim / Extract Clip...** choose *Frame-accurate* to re-encode the clip so it starts and ends where you asked. *Lossless stream copy* (below) stays the default, and VEXORA never switches between them by itself.
+
+- Uses the Phase 5C encoding profiles (codec, quality, speed, hardware, audio bitrate) and the same persistent queue. Audio codec: AAC, Opus, FLAC or MP3, where the container allows it.
+- Times count from the start of the file. The frame at the start time is included; the frame at the end time is not. Frame step buttons move through the file's own frame timestamps, so they also work with variable frame rates.
+- The output is checked (streams, codecs, duration, sync, frame count) before it is saved.
+- Limits: output is 8-bit (HDR is not preserved); subtitles already on screen at the start may be missing; picture subtitles only copy where the container supports them; one video stream per clip; accuracy cannot be guaranteed for sources with missing or broken timestamps.
+
 ## Lossless trim / clip extraction (Phase 5G)
 **Media > Trim / Extract Clip...** copies part of one local file with `-c copy`. Nothing is re-encoded.
 

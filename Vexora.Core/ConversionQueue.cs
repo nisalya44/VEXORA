@@ -44,6 +44,8 @@ public sealed class ProbeCache
         public Task<EngineCapabilities> GetCapabilitiesAsync(CancellationToken ct) => inner.GetCapabilitiesAsync(ct);
         public Task<Keyframe?> KeyframeBeforeAsync(string path, SourceProbe source, int stream, double seconds, CancellationToken ct) =>
             inner.KeyframeBeforeAsync(path, source, stream, seconds, ct);
+        public Task<IReadOnlyList<double>> FrameTimesAsync(string path, SourceProbe source, int stream, double from, double to, CancellationToken ct) =>
+            inner.FrameTimesAsync(path, source, stream, from, to, ct);
         public Task<EngineResult> RunAsync(string s, string t, ConversionPreset p, Action<double, double?> progress, CancellationToken ct) =>
             inner.RunAsync(s, t, p, progress, ct);
 
@@ -321,11 +323,14 @@ public sealed class ConversionQueueService
 
     /// <summary>Queues one clip. A taken file name gets a number; the source is never a possible output.</summary>
     public (ConversionJob? Job, string? Error) AddClip(string source, SourceProbe probe, IReadOnlyList<MediaStreamInfo> streams,
-        ConversionPreset container, string folder, string fileName, ClipRange range, bool keepMetadata = true, bool keepChapters = true)
+        ConversionPreset container, string folder, string fileName, ClipRange range, bool keepMetadata = true, bool keepChapters = true,
+        EncodingSelection? exact = null, ClipAudioCodec audioCodec = ClipAudioCodec.Aac)
     {
         var settings = new RemuxSettings { Streams = streams.OrderBy(s => s.Index).Select(RemuxStreamPick.From).ToArray(),
-            KeepMetadata = keepMetadata, KeepChapters = keepChapters, Clip = range };
-        if (RemuxRules.Plan(container, settings, probe).Error is { } why) return (null, why);
+            KeepMetadata = keepMetadata, KeepChapters = keepChapters, Clip = range,
+            // Passing encoding settings is what asks for the frame-accurate mode.
+            FrameAccurate = exact != null, AudioCodec = exact == null ? default : audioCodec };
+        if (RemuxRules.Plan(container, settings, probe, exact).Error is { } why) return (null, why);
         if (ClipRules.Validate(range, probe.Seconds) is { } badRange) return (null, badRange);
         var stem = fileName.Trim();
         if (stem.EndsWith(container.Extension, StringComparison.OrdinalIgnoreCase)) stem = stem[..^container.Extension.Length];
@@ -339,10 +344,11 @@ public sealed class ConversionQueueService
             if (_jobs.Any(j => Active(j) && j.PresetId == container.Id && j.Remux is { } old && old.Clip == range
                     && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase) && old.Streams.SequenceEqual(settings.Streams)
                     && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
+                    && old.FrameAccurate == settings.FrameAccurate && old.AudioCodec == settings.AudioCodec && j.Encoding?.Settings == exact?.Settings
                     && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
                 return (null, "That clip is already in the queue.");
             job = new ConversionJob { Source = source, Output = UniqueOutput(folder, stem, container.Extension), PresetId = container.Id,
-                Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+                Remux = settings, Encoding = exact, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
             _jobs.Add(job);
             Save();
         }

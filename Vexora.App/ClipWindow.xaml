@@ -3,38 +3,42 @@
         Title="Trim / Extract Clip" Width="820" Height="700" MinWidth="640" MinHeight="540" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
   <DockPanel Margin="16">
-    <StackPanel DockPanel.Dock="Top">
-      <TextBlock Text="STREAM COPY  •  not frame-accurate: video starts on a keyframe" Style="{DynamicResource SectionLabel}"/>
-      <Button Content="Select file..." Style="{DynamicResource PillButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SelectFile"/>
-      <TextBlock x:Name="SourceText" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-      <WrapPanel Margin="0,8,0,0">
-        <StackPanel Margin="0,0,10,0"><TextBlock Text="START" Style="{DynamicResource SectionLabel}"/><TextBox x:Name="StartBox" Width="140" TextChanged="RangeChanged"/></StackPanel>
-        <StackPanel><TextBlock Text="END" Style="{DynamicResource SectionLabel}"/><TextBox x:Name="EndBox" Width="140" TextChanged="RangeChanged"/></StackPanel>
-      </WrapPanel>
-      <TextBlock x:Name="Length" Margin="0,6,0,0" TextWrapping="Wrap"/>
-      <TextBlock x:Name="Keyframes" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-    </StackPanel>
     <StackPanel DockPanel.Dock="Bottom">
-      <TextBlock Text="OUTPUT CONTAINER" Style="{DynamicResource SectionLabel}" Margin="0,8,0,0"/>
-      <ComboBox x:Name="Formats" Width="260" HorizontalAlignment="Left" SelectionChanged="FormatChanged"/>
-      <WrapPanel Margin="0,8,0,8">
-        <CheckBox x:Name="Metadata" Content="Keep file metadata" IsChecked="True" Foreground="{DynamicResource Text}" Margin="0,0,16,0"/>
-        <CheckBox x:Name="Chapters" Content="Keep chapters" IsChecked="True" Foreground="{DynamicResource Text}"/>
-      </WrapPanel>
-      <TextBlock Text="DESTINATION FOLDER" Style="{DynamicResource SectionLabel}"/>
-      <DockPanel Margin="0,4,0,0">
-        <Button DockPanel.Dock="Right" Content="Choose..." Style="{DynamicResource PillButton}" Click="BrowseFolder"/>
-        <TextBox x:Name="FolderBox" VerticalContentAlignment="Center" Margin="0,0,8,0" TextChanged="NameChanged"/>
-      </DockPanel>
-      <TextBlock Text="FILE NAME" Style="{DynamicResource SectionLabel}" Margin="0,8,0,0"/>
-      <TextBox x:Name="NameBox" Margin="0,4,0,0" TextChanged="NameChanged"/>
-      <TextBlock x:Name="Status" Margin="0,6,0,0" MaxHeight="54" TextWrapping="Wrap"/>
+      <TextBlock x:Name="Status" Margin="0,6,0,0" MaxHeight="90" TextWrapping="Wrap"/>
       <WrapPanel HorizontalAlignment="Right" Margin="0,10,0,0">
         <Button Content="Close" Style="{DynamicResource PillButton}" IsCancel="True"/>
         <Button x:Name="AddButton" Content="Add to queue" Style="{DynamicResource PillButton}" Click="AddJob" IsEnabled="False"/>
       </WrapPanel>
     </StackPanel>
-    <ListView x:Name="Streams" Margin="0,8,0,0">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+    <StackPanel>
+      <TextBlock Text="EXTRACTION MODE" Style="{DynamicResource SectionLabel}"/>
+      <RadioButton x:Name="LosslessMode" GroupName="Mode" IsChecked="True" Content="Lossless stream copy (no re-encoding, starts on a keyframe)" Foreground="{DynamicResource Text}" Margin="0,4,0,0" Click="ModeChanged"/>
+      <RadioButton x:Name="ExactMode" GroupName="Mode" Content="Frame-accurate (re-encodes picture and sound)" Foreground="{DynamicResource Text}" Margin="0,4,0,0" Click="ModeChanged"/>
+      <TextBlock x:Name="ModeNote" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+      <Button Content="Select file..." Style="{DynamicResource PillButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SelectFile"/>
+      <TextBlock x:Name="SourceText" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+      <WrapPanel Margin="0,8,0,0">
+        <StackPanel Margin="0,0,10,0">
+          <TextBlock Text="START" Style="{DynamicResource SectionLabel}"/><TextBox x:Name="StartBox" Width="140" TextChanged="RangeChanged"/>
+          <WrapPanel x:Name="StartSteps">
+            <Button Content="- frame" Tag="-1" Style="{DynamicResource PillButton}" Click="StepStart"/>
+            <Button Content="+ frame" Tag="1" Style="{DynamicResource PillButton}" Click="StepStart"/>
+          </WrapPanel>
+        </StackPanel>
+        <StackPanel>
+          <TextBlock Text="END (not included)" Style="{DynamicResource SectionLabel}"/><TextBox x:Name="EndBox" Width="140" TextChanged="RangeChanged"/>
+          <WrapPanel x:Name="EndSteps">
+            <Button Content="- frame" Tag="-1" Style="{DynamicResource PillButton}" Click="StepEnd"/>
+            <Button Content="+ frame" Tag="1" Style="{DynamicResource PillButton}" Click="StepEnd"/>
+          </WrapPanel>
+        </StackPanel>
+      </WrapPanel>
+      <TextBlock x:Name="Length" Margin="0,6,0,0" TextWrapping="Wrap"/>
+      <TextBlock x:Name="Keyframes" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+    </StackPanel>
+    <ListView x:Name="Streams" Margin="0,8,0,0" Height="180">
       <ListView.View>
         <GridView>
           <GridViewColumn Width="40">
@@ -50,5 +54,27 @@
         </GridView>
       </ListView.View>
     </ListView>
+    <StackPanel x:Name="ExactOptions" Visibility="Collapsed" Margin="0,8,0,0">
+      <ContentControl x:Name="EncodingSlot"/>
+      <TextBlock Text="AUDIO CODEC" Style="{DynamicResource SectionLabel}" Margin="0,8,0,0"/>
+      <ComboBox x:Name="AudioCodecs" Width="260" HorizontalAlignment="Left" SelectionChanged="OptionsChanged"/>
+    </StackPanel>
+    <StackPanel>
+      <TextBlock Text="OUTPUT CONTAINER" Style="{DynamicResource SectionLabel}" Margin="0,8,0,0"/>
+      <ComboBox x:Name="Formats" Width="260" HorizontalAlignment="Left" SelectionChanged="FormatChanged"/>
+      <WrapPanel Margin="0,8,0,8">
+        <CheckBox x:Name="Metadata" Content="Keep file metadata" IsChecked="True" Foreground="{DynamicResource Text}" Margin="0,0,16,0"/>
+        <CheckBox x:Name="Chapters" Content="Keep chapters" IsChecked="True" Foreground="{DynamicResource Text}"/>
+      </WrapPanel>
+      <TextBlock Text="DESTINATION FOLDER" Style="{DynamicResource SectionLabel}"/>
+      <DockPanel Margin="0,4,0,0">
+        <Button DockPanel.Dock="Right" Content="Choose..." Style="{DynamicResource PillButton}" Click="BrowseFolder"/>
+        <TextBox x:Name="FolderBox" VerticalContentAlignment="Center" Margin="0,0,8,0" TextChanged="NameChanged"/>
+      </DockPanel>
+      <TextBlock Text="FILE NAME" Style="{DynamicResource SectionLabel}" Margin="0,8,0,0"/>
+      <TextBox x:Name="NameBox" Margin="0,4,0,0" TextChanged="NameChanged"/>
+    </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
   </DockPanel>
 </Window>

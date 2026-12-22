@@ -67,6 +67,9 @@ public interface IConversionEngine
     Task<SourceProbe?> ProbeAsync(string path, CancellationToken ct);
     /// <summary>The last keyframe of a video stream at or before a time, or null when it cannot be found.</summary>
     Task<Keyframe?> KeyframeBeforeAsync(string path, SourceProbe source, int stream, double seconds, CancellationToken ct) => Task.FromResult<Keyframe?>(null);
+    /// <summary>Sorted times of the video frames with from &lt;= time &lt; to, in seconds from the start of the file. Empty when unknown.</summary>
+    Task<IReadOnlyList<double>> FrameTimesAsync(string path, SourceProbe source, int stream, double from, double to, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<double>>(Array.Empty<double>());
     /// <summary>Writes to <paramref name="tempOutput"/>. Cancellation must stop the encoder before the task ends.</summary>
     Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct);
 }
@@ -140,7 +143,8 @@ public static class ConversionRules
             if (r.Encoding != null && EncodingRules.Validate(r.Encoding.Settings) is { } bad) return bad;
             if (r.Audio != null && AudioRules.Validate(r.Audio, r.Preset) is { } badAudio) return badAudio;
             if (RemuxRules.IsContainer(r.Preset) != (r.Remux != null)) return "The remux settings are missing or do not suit this format.";
-            if (r.Remux != null && (r.Encoding != null || r.Audio != null)) return "A remux cannot also re-encode.";
+            if (r.Remux != null && (r.Audio != null || (r.Encoding != null && !r.Remux.FrameAccurate))) return "A remux cannot also re-encode.";
+            if (r.Remux is { FrameAccurate: true } exact && ExactClipRules.Validate(exact, r.Encoding) is { } badExact) return badExact;
             if (r.Remux != null && RemuxRules.Validate(r.Remux, r.Preset) is { } badRemux) return badRemux;
             if (SameFile(r.Source, r.Output)) return "The output cannot be the source file.";
             if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(r.Output)))) return "The output folder does not exist.";
@@ -228,6 +232,72 @@ public sealed class ConversionService
         ConversionResult End(ConversionState s, string message) { Move(s); return new(s, message); }
 
         string? temp = null;
+
+        // Frame-accurate clips. Never falls back to stream copy.
+        async Task<ConversionResult> ExactAsync(ClipRange range, RemuxPlan plan)
+        {
+            var source = (await _engine.ProbeAsync(r.Source, ct).ConfigureAwait(false))!;
+            var settings = r.Encoding!.Settings;
+            var audio = r.Remux!.AudioCodec;
+            var caps = await _engine.GetCapabilitiesAsync(ct).ConfigureAwait(false);
+            if (ExactClipRules.WhyUnavailable(r.Preset, plan.Streams.Select(s => s.Type), settings, audio, caps) is { } why)
+                return End(ConversionState.Failed, why);
+            var picture = plan.Streams.FirstOrDefault(s => s.Type == MediaStreamType.Video);
+            Keyframe? key = null;
+            if (picture != null && source.IsTransportStream)
+            {
+                key = await _engine.KeyframeBeforeAsync(r.Source, source, picture.Index, range.Start, ct).ConfigureAwait(false);
+                if (key == null) return End(ConversionState.Failed, "No keyframe was found before the start, so an accurate cut is not possible.");
+            }
+            plan = plan with { Clip = ExactClipRules.Plan(range, key, source.IsTransportStream) };
+            var encoders = picture == null ? new string?[] { null } : Encoders.Candidates(settings, caps).ToArray();
+
+            temp = ConversionRules.TempPath(r.Output);
+            Move(ConversionState.Converting);
+            EngineResult run = new(false, "");
+            int tried = 0;
+            foreach (var encoder in encoders)
+            {
+                tried++;
+                plan = plan with { Exact = new(encoder, settings, audio) };
+                run = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
+                    (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, range.End - range.Start)), ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (run.Success) break;
+                Delete(temp);
+            }
+            if (!run.Success) return End(ConversionState.Failed, "Frame-accurate extraction failed. " + run.Error);
+
+            Move(ConversionState.Validating);
+            if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "FFmpeg produced no output.");
+            var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
+            if (made == null) return End(ConversionState.Failed, "The output cannot be read.");
+            var (wrong, remarks) = RemuxRules.Verify(r.Preset, plan, source, made);
+            if (wrong != null) return End(ConversionState.Failed, wrong);
+
+            var notes = remarks.ToList();
+            if (picture != null)
+            {
+                var written = made.Streams.First(s => s.Type == MediaStreamType.Video);
+                int got = (await _engine.FrameTimesAsync(temp, made, written.Index, 0, double.MaxValue, ct).ConfigureAwait(false)).Count;
+                int want = settings.Fps > 0 ? (int)Math.Round((range.End - range.Start) * settings.Fps)
+                    : (await _engine.FrameTimesAsync(r.Source, source, picture.Index, range.Start, range.End, ct).ConfigureAwait(false)).Count;
+                if (got > 0 && want > 0)
+                {
+                    // One frame of slack for timestamp rounding; two when the frame rate is converted.
+                    if (Math.Abs(got - want) > (settings.Fps > 0 ? 2 : 1))
+                        return End(ConversionState.Failed, $"The clip has {got} frames instead of {want}, so its boundaries are wrong.");
+                    notes.Add($"{got} video frames (expected {want}).");
+                }
+                else notes.Add("Frame boundaries could not be verified for this source.");
+            }
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, r.Output, r.Overwrite);
+            temp = null;
+            var how = encoders[tried - 1] is { } used ? $" with {used}" : "";
+            var fallback = tried > 1 ? " An earlier hardware attempt failed, so this is the fallback." : "";
+            return End(ConversionState.Completed, string.Join(" ", notes.Prepend($"Frame-accurate clip re-encoded{how}.{fallback}")));
+        }
         Move(ConversionState.Preparing);
         try
         {
@@ -238,18 +308,22 @@ public sealed class ConversionService
             if (source == null) return End(ConversionState.Failed, "The source file could not be read as media.");
             if (r.Remux is { } remux)
             {
-                var (plan, why) = RemuxRules.Plan(r.Preset, remux, source);
+                var (plan, why) = RemuxRules.Plan(r.Preset, remux, source, r.Encoding);
                 if (plan == null) return End(ConversionState.Failed, why!);
                 var target = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
                 long bytes = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Seconds, r.Preset);
                 // A clip needs only its share of the file, with a generous margin for the keyframe lead-in.
                 if (remux.Clip is { } part && source.Seconds is > 0)
                     bytes = (long)(new FileInfo(r.Source).Length * Math.Clamp((part.End - part.Start + 30) / source.Seconds.Value, 0, 1)) + 50L * 1024 * 1024;
+                // A re-encode's size follows its settings, not the source.
+                if (remux is { FrameAccurate: true, Clip: { } wanted }) bytes = (long)((wanted.End - wanted.Start) * 250_000) + 50L * 1024 * 1024;
                 if (_freeBytes(target) is { } space && space < bytes)
                     return End(ConversionState.Failed, $"Not enough disk space: about {bytes / 1048576:N0} MB needed, {space / 1048576:N0} MB free.");
                 if (remux.Clip is { } range)
                 {
                     if (ClipRules.Validate(range, source.Seconds) is { } badRange) return End(ConversionState.Failed, badRange);
+                    if (remux.FrameAccurate)
+                        return await ExactAsync(range, plan).ConfigureAwait(false);
                     Keyframe? key = null;
                     if (plan.Streams.FirstOrDefault(s => s.Type == MediaStreamType.Video) is { } picture)
                     {

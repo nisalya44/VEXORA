@@ -194,6 +194,27 @@ public sealed class FfmpegEngine : IConversionEngine
         return null;
     }
 
+    public async Task<IReadOnlyList<double>> FrameTimesAsync(string path, SourceProbe source, int stream, double from, double to, CancellationToken ct)
+    {
+        static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+        bool whole = to == double.MaxValue;
+        var args = new List<string> { "-v", "error", "-protocol_whitelist", "file", "-select_streams", stream.ToString(CultureInfo.InvariantCulture) };
+        if (!whole) args.AddRange(new[] { "-read_intervals", N(Math.Max(0, source.StartSeconds + from - 30)) + "%" + N(source.StartSeconds + to + 1) });
+        args.AddRange(new[] { "-show_entries", "packet=pts_time,flags", "-of", "compact=p=0", "file:" + path });
+        var times = new List<double>();
+        var r = await RunAsync(_ffprobe, args, line =>
+        {
+            var f = line.Split('|').Select(x => x.Split('=', 2)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
+            if (f.GetValueOrDefault("flags", "").Contains('D')) return;      // never shown
+            // Containers round timestamps, so a frame within a millisecond of a boundary counts as on it.
+            if (double.TryParse(f.GetValueOrDefault("pts_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var pts)
+                && (whole || pts - source.StartSeconds >= from - 0.001 && pts - source.StartSeconds < to - 0.001)) times.Add(pts - source.StartSeconds);
+        }, ct).ConfigureAwait(false);
+        if (r.Code != 0) return Array.Empty<double>();
+        times.Sort();       // packets arrive in decode order
+        return times;
+    }
+
     public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
@@ -202,11 +223,14 @@ public sealed class FfmpegEngine : IConversionEngine
         {
             // Input seeking: it has to come before -i.
             if (remux.Clip is { Seek: > 0 } from) a.InsertRange(a.IndexOf("-i"), new[] { "-ss", from.Seek.ToString("0.######", CultureInfo.InvariantCulture) });
+            if (remux.Clip is { Trim: > 0 } lead) a.AddRange(new[] { "-ss", lead.Trim.ToString("0.######", CultureInfo.InvariantCulture) });
             // Some FFmpeg versions keep sound from before an MPEG-TS seek point. As an output option, -ss drops it.
             if (remux.Clip is { DropPreRoll: true }) a.AddRange(new[] { "-ss", "0" });
             if (remux.Clip is { } cut) a.AddRange(new[] { "-t", cut.Length.ToString("0.######", CultureInfo.InvariantCulture), "-avoid_negative_ts", "make_zero" });
             foreach (var s in remux.Streams) a.AddRange(new[] { "-map", "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
-            a.AddRange(new[] { "-c", "copy", "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
+            if (remux.Exact == null) a.AddRange(new[] { "-c", "copy" });
+            else a.AddRange(ExactClipRules.CodecArguments(p, remux));
+            a.AddRange(new[] { "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
             for (int n = 0; n < remux.Streams.Count; n++)
             {
                 var s = remux.Streams[n];

@@ -12,6 +12,8 @@ public sealed record ClipPlan(double Seek, double Length, double ActualStart)
 {
     /// <summary>Drop packets from before the seek point. MPEG-TS sources only, where the keyframe comes after it.</summary>
     public bool DropPreRoll { get; init; }
+    /// <summary>Frame-accurate transport stream clips: decoded time to discard after the seek.</summary>
+    public double Trim { get; init; }
 }
 
 public static class ClipRules
