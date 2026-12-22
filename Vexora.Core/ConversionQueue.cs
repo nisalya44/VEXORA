@@ -321,6 +321,31 @@ public sealed class ConversionQueueService
         return added;
     }
 
+    /// <summary>Queues a metadata edit that writes a new "_tagged" copy. The source is never a possible output.</summary>
+    public (ConversionJob? Job, string? Error) AddMetadata(string source, SourceProbe probe, IReadOnlyDictionary<string, string> edits, string folder)
+    {
+        if (MetadataRules.FormatFor(source) is not { } format) return (null, "Metadata editing is not supported for this file type.");
+        var settings = new RemuxSettings { Streams = MetadataRules.Streams(format, probe).Select(RemuxStreamPick.From).ToArray(),
+            TagEdits = new Dictionary<string, string>(edits) };
+        if (MetadataRules.Plan(format, settings, probe).Error is { } why) return (null, why);
+        if (!File.Exists(source)) return (null, "The source file was not found.");
+        if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
+        ConversionJob job;
+        lock (_gate)
+        {
+            if (_jobs.Any(j => Active(j) && j.Remux?.TagEdits is { } old && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                    && old.Count == edits.Count && old.All(t => edits.TryGetValue(t.Key, out var v) && v == t.Value)
+                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+                return (null, "That change is already in the queue.");
+            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_tagged", format.Extension),
+                PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+            _jobs.Add(job);
+            Save();
+        }
+        Changed?.Invoke();
+        return (job, null);
+    }
+
     /// <summary>Queues one clip. A taken file name gets a number; the source is never a possible output.</summary>
     public (ConversionJob? Job, string? Error) AddClip(string source, SourceProbe probe, IReadOnlyList<MediaStreamInfo> streams,
         ConversionPreset container, string folder, string fileName, ClipRange range, bool keepMetadata = true, bool keepChapters = true,
@@ -547,10 +572,12 @@ public sealed class ConversionQueueService
         if (ct.IsCancellationRequested || engine == null || caps == null) return new(ConversionState.Cancelled, "Conversion cancelled.");
         try
         {
-            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).FirstOrDefault(p => p.Id == job.PresetId);
+            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).Concat(MetadataRules.Formats).FirstOrDefault(p => p.Id == job.PresetId);
             if (preset == null) return new(ConversionState.Failed, "This format is no longer available in VEXORA.");
             bool custom = job.Encoding != null && EncodingRules.Applies(preset);   // the service checks these
-            if (!custom && !ConversionPresets.Available(caps).Concat(RemuxRules.Available(caps)).Contains(preset))
+            bool available = MetadataRules.IsTagPreset(preset) ? caps.Muxers.Contains(preset.Muxer)
+                : ConversionPresets.Available(caps).Concat(RemuxRules.Available(caps)).Contains(preset);
+            if (!custom && !available)
                 return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");
             var service = new ConversionService(engine, _freeBytes);
             return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding, Audio = job.Audio, Remux = job.Remux },
