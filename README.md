@@ -113,3 +113,11 @@ It always saves a new `name_tagged` copy by stream copy and checks it with FFpro
 - MOV cannot store album artist or track number. WAV cannot store album artist.
 - Refused: Ogg/Opus with cover art, files with data tracks (common in camera and phone MOV/MP4), AVI, TS and other types.
 - Other tags that the container drops are listed in the result message.
+
+## Batch metadata editor (Phase 6B)
+**Media > Batch Edit Metadata...** edits several local files at once, with the same formats and limits as the single-file editor.
+
+- *All files* tab: per field, **Keep**, **Set** or **Clear**.
+- *Selected file* tab: per field, **Use batch**, **Keep original**, **Set** or **Clear**. Set with an empty box changes nothing.
+- Fields a format cannot store are skipped for that file and listed in its status.
+- Each file gets its own `name_tagged` copy and queue job. A file that fails or cannot be edited does not stop the others.
