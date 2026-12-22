@@ -12,6 +12,8 @@ internal sealed class EncodingPanel : StackPanel
     private const string DefaultLabel = "Standard (format default)";
     private readonly ConversionHost _host;
     private ConversionPreset? _preset;
+    /// <summary>Raised when the chosen settings change.</summary>
+    public event Action? Changed;
     private bool _loading, _edited;
 
     private readonly ComboBox _profiles = new(), _codec = new(), _rate = new(), _resolution = new(), _fps = new(), _speed = new(), _audio = new(), _hardware = new();
@@ -130,12 +132,13 @@ internal sealed class EncodingPanel : StackPanel
         _name.Text = p?.Name ?? "";
         _loading = false;
         _edited = false;
+        Changed?.Invoke();
         _message.Text = caps.Hardware.Count == 0 ? "No working hardware encoder was detected." : "Working hardware encoders: " + string.Join(", ", caps.Hardware);
         _update.IsEnabled = _delete.IsEnabled = p is { BuiltIn: false };
         Show();
     }
 
-    private void Edited() { if (_loading) return; _edited = true; Show(); }
+    private void Edited() { if (_loading) return; _edited = true; Show(); Changed?.Invoke(); }
 
     private void Show()
     {

@@ -140,7 +140,8 @@ public static class EncodingArguments
         return p with { Args = args };
     }
 
-    private static List<string> Video(EncodingSettings s, string encoder)
+    /// <summary>The video codec, quality and filter arguments for one encoder.</summary>
+    public static IReadOnlyList<string> Video(EncodingSettings s, string encoder)
     {
         static string N(int v) => v.ToString(CultureInfo.InvariantCulture);
         int speed = (int)s.Speed;

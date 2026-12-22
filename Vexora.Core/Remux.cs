@@ -59,12 +59,17 @@ public sealed record RemuxSettings
     public bool KeepChapters { get; init; } = true;
     /// <summary>Null copies the whole file.</summary>
     public ClipRange? Clip { get; init; }
+    /// <summary>Re-encode the clip for exact boundaries. False, as in older saved jobs, is a lossless stream copy.</summary>
+    public bool FrameAccurate { get; init; }
+    public ClipAudioCodec AudioCodec { get; init; }
 }
 
 /// <summary>What the engine needs to build the arguments: validated streams in source order.</summary>
 public sealed record RemuxPlan(IReadOnlyList<MediaStreamInfo> Streams, bool KeepMetadata, bool KeepChapters)
 {
     public ClipPlan? Clip { get; init; }
+    /// <summary>Null means stream copy.</summary>
+    public ExactEncode? Exact { get; init; }
 }
 
 public static class RemuxRules
@@ -154,15 +159,18 @@ public static class RemuxRules
     }
 
     /// <summary>Checks the selection against the file as it is now.</summary>
-    public static (RemuxPlan? Plan, string? Error) Plan(ConversionPreset p, RemuxSettings s, SourceProbe source)
+    public static (RemuxPlan? Plan, string? Error) Plan(ConversionPreset p, RemuxSettings s, SourceProbe source,
+        EncodingSelection? encoding = null)
     {
         if (Validate(s, p) is { } bad) return (null, bad);
+        if (s.FrameAccurate && ExactClipRules.Validate(s, encoding) is { } exact) return (null, exact);
         var chosen = new List<MediaStreamInfo>();
         foreach (var pick in s.Streams.OrderBy(x => x.Index))
         {
             var now = source.Streams.FirstOrDefault(x => x.Index == pick.Index);
             if (now == null || RemuxStreamPick.From(now) != pick) return (null, $"Stream {pick.Index} changed or is no longer there. Add the file again.");
-            if (WhyNot(p, now) is { } why) return (null, why);
+            var why = s.FrameAccurate ? ExactClipRules.WhyNot(p, now, encoding!.Settings, s.AudioCodec) : WhyNot(p, now);
+            if (why != null) return (null, why);
             chosen.Add(now);
         }
         return (new RemuxPlan(chosen, s.KeepMetadata && !IsSubtitleFile(p), s.KeepChapters && !IsSubtitleFile(p)), null);
@@ -196,7 +204,8 @@ public static class RemuxRules
             for (int i = 0; i < want.Count; i++)
             {
                 var (w, h) = (want[i], have[i]);
-                if (w.Codec != h.Codec) return ($"Stream {w.Index} changed codec from {w.Codec} to {h.Codec}.", notes);
+                var codec = plan.Exact is { } x ? ExactClipRules.TargetCodec(p, w, x.Settings, x.Audio) : w.Codec;
+                if (codec != h.Codec) return ($"Stream {w.Index} should be {codec} but is {h.Codec}.", notes);
                 var lost = new List<string>();
                 bool file = IsSubtitleFile(p);
                 if (w.Language != null && w.Language != h.Language) lost.Add("language");
@@ -214,12 +223,25 @@ public static class RemuxRules
             if (video?.StartSeconds - audio > 1.5) return ("The picture would start late: this file cannot be trimmed cleanly by stream copy.", notes);
             // A selected stream may end before the requested end.
             var timed = plan.Streams.Where(Timed).ToList();
-            double end = clip.Seek + clip.Length;
+            double end = plan.Exact == null ? clip.Seek + clip.Length : clip.ActualStart + clip.Length;
             if (timed.All(s => s.Seconds != null)) end = Math.Min(end, timed.Max(s => s.Seconds!.Value));
             double want = end - clip.ActualStart;
             // A subtitle still on screen at the cut stretches the file's duration, so measure picture and sound.
             if ((got.Where(Timed).Max(s => s.Seconds) ?? output.Seconds) is not { } length) return ("The clip has no readable duration.", notes);
-            if (want <= 0 || Math.Abs(length - want) > 1.5) return ($"The clip duration is wrong ({length:0.0}s, expected about {Math.Max(0, want):0.0}s).", notes);
+            if (want <= 0 || Math.Abs(length - want) > 1.5 && plan.Exact == null) return ($"The clip duration is wrong ({length:0.0}s, expected about {Math.Max(0, want):0.0}s).", notes);
+            // A stream that begins after the cut point keeps that delay, so compare with the source's own offset.
+            double Delay(MediaStreamInfo s) => Math.Max(0, (s.StartSeconds ?? source.StartSeconds) - source.StartSeconds - clip.ActualStart);
+            if (plan.Exact != null && video?.StartSeconds is { } v && audio is { } a
+                && plan.Streams.FirstOrDefault(s => s.Type == MediaStreamType.Video) is { } from
+                && plan.Streams.Where(s => s.Type == MediaStreamType.Audio).Select(Delay).DefaultIfEmpty().Min() is var soundDelay
+                && Math.Abs(v - a - (Delay(from) - soundDelay)) > 0.15)
+                return ($"Picture and sound are out of step by {Math.Abs(v - a - (Delay(from) - soundDelay)):0.00}s.", notes);
+            // Matroska stream lengths are whole seconds, so an exact clip is judged by the file duration and frame count.
+            // A subtitle may stretch the file duration.
+            if (plan.Exact != null && !got.Any(s => s.Type == MediaStreamType.Subtitle)
+                && output.Seconds is { } total && Math.Abs(total - want) > 0.25)
+                return ($"The clip duration is wrong ({total:0.00}s, expected {want:0.00}s).", notes);
+            if (plan.Exact != null) length = output.Seconds ?? length;
             notes.Add($"Clip begins at {ClipRules.Format(clip.ActualStart)} and lasts {ClipRules.Format(length)}.");
         }
         else if (Expected(plan, source) is { } expected)
