@@ -14,6 +14,8 @@ public sealed record ConversionJob
     public EncodingSelection? Encoding { get; init; }
     /// <summary>Track and options of an audio extraction; null for other jobs and jobs saved before extraction existed.</summary>
     public AudioExportSettings? Audio { get; init; }
+    /// <summary>Stream selection of a remux; null for other jobs.</summary>
+    public RemuxSettings? Remux { get; init; }
     public long SizeBytes { get; init; }
     public DateTime AddedUtc { get; init; }
     public DateTime? StartedUtc { get; init; }
@@ -157,7 +159,7 @@ public sealed class ConversionQueueService
         lock (_gate)
         {
             if (Claimed(r.Output)) return (null, "A queued job already writes to that file.");
-            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Audio = r.Audio, Overwrite = r.Overwrite,
+            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Audio = r.Audio, Remux = r.Remux, Overwrite = r.Overwrite,
                 SizeBytes = Size(r.Source), AddedUtc = DateTime.UtcNow };
             _jobs.Add(job);
             Save();
@@ -228,6 +230,50 @@ public sealed class ConversionQueueService
                 added++;
             }
             if (added > 0) Save();
+        }
+        if (added > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    /// <summary>The file name a remux job would get now. A subtitle file also names its stream.</summary>
+    public string PreviewRemuxOutput(string source, MediaStreamInfo? subtitle, ConversionPreset container, string folder)
+    {
+        var language = new string((subtitle?.Language ?? "").Where(char.IsAsciiLetterOrDigit).Take(8).ToArray());
+        var stem = Path.GetFileNameWithoutExtension(source)
+            + (subtitle == null ? "_remux" : $"_sub{subtitle.Index}" + (language.Length > 0 ? "_" + language : ""));
+        lock (_gate) return UniqueOutput(folder, stem, container.Extension);
+    }
+
+    /// <summary>Queues a remux. Subtitle files get one job per chosen subtitle stream.</summary>
+    public (int Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddRemux(
+        string source, SourceProbe probe, IReadOnlyList<MediaStreamInfo> streams, ConversionPreset container, string folder,
+        bool keepMetadata = true, bool keepChapters = true)
+    {
+        var rejected = new List<(string, string)>();
+        int added = 0;
+        var groups = RemuxRules.IsSubtitleFile(container) ? streams.Select(s => new[] { s }).ToList()
+            : new List<MediaStreamInfo[]> { streams.OrderBy(s => s.Index).ToArray() };
+        foreach (var group in groups)
+        {
+            var settings = new RemuxSettings { Streams = group.Select(RemuxStreamPick.From).ToArray(), KeepMetadata = keepMetadata, KeepChapters = keepChapters };
+            var (plan, why) = RemuxRules.Plan(container, settings, probe);
+            if (plan != null && !(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) why = "The output folder does not exist.";
+            else if (plan != null && !File.Exists(source)) why = "The file was not found.";
+            if (why != null) { rejected.Add((source, why)); continue; }
+            lock (_gate)
+            {
+                if (_jobs.Any(j => Active(j) && j.PresetId == container.Id && j.Remux is { } old
+                        && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                        && old.Streams.Select(x => x.Index).SequenceEqual(settings.Streams.Select(x => x.Index))
+                        && old.KeepMetadata == keepMetadata && old.KeepChapters == keepChapters
+                        && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+                { rejected.Add((source, "Already in the queue.")); continue; }
+                var output = PreviewRemuxOutput(source, RemuxRules.IsSubtitleFile(container) ? group[0] : null, container, folder);
+                _jobs.Add(new ConversionJob { Source = source, Output = output, PresetId = container.Id, Remux = settings,
+                    SizeBytes = Size(source), AddedUtc = DateTime.UtcNow });
+                added++;
+                Save();
+            }
         }
         if (added > 0) Changed?.Invoke();
         return (added, rejected);
@@ -424,13 +470,13 @@ public sealed class ConversionQueueService
         if (ct.IsCancellationRequested || engine == null || caps == null) return new(ConversionState.Cancelled, "Conversion cancelled.");
         try
         {
-            var preset = ConversionPresets.All.FirstOrDefault(p => p.Id == job.PresetId);
+            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).FirstOrDefault(p => p.Id == job.PresetId);
             if (preset == null) return new(ConversionState.Failed, "This format is no longer available in VEXORA.");
             bool custom = job.Encoding != null && EncodingRules.Applies(preset);   // the service checks these
-            if (!custom && !ConversionPresets.Available(caps).Contains(preset))
+            if (!custom && !ConversionPresets.Available(caps).Concat(RemuxRules.Available(caps)).Contains(preset))
                 return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");
             var service = new ConversionService(engine, _freeBytes);
-            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding, Audio = job.Audio },
+            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding, Audio = job.Audio, Remux = job.Remux },
                 new Forward(p => Progressed?.Invoke(job.Id, p)), ct).ConfigureAwait(false);
         }
         catch (Exception ex) { return new(ConversionState.Failed, "Conversion failed. " + ex.Message); }

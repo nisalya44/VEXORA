@@ -14,6 +14,8 @@ public sealed record ConversionPreset(
     public int? AudioStream { get; init; }
     /// <summary>Embedded artwork to copy into an audio output.</summary>
     public int? CoverStream { get; init; }
+    /// <summary>Set for one remux or stream export.</summary>
+    public RemuxPlan? Remux { get; init; }
     public override string ToString() => Name;
 }
 
@@ -25,6 +27,9 @@ public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnly
 
 public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary, bool HasCover = false)
 {
+    /// <summary>Every stream, including subtitles, cover art and attachments.</summary>
+    public IReadOnlyList<MediaStreamInfo> Streams { get; init; } = Array.Empty<MediaStreamInfo>();
+    public int ChapterCount { get; init; }
     public IReadOnlyList<AudioTrackInfo> AudioTracks { get; init; } = Array.Empty<AudioTrackInfo>();
     public IReadOnlyDictionary<string, string> Tags { get; init; } = new Dictionary<string, string>();
     public int? CoverIndex { get; init; }
@@ -46,6 +51,8 @@ public sealed record ConversionRequest(string Source, string Output, ConversionP
     public EncodingSelection? Encoding { get; init; }
     /// <summary>Null for every conversion that is not an audio track extraction.</summary>
     public AudioExportSettings? Audio { get; init; }
+    /// <summary>Set only for remux / stream export jobs.</summary>
+    public RemuxSettings? Remux { get; init; }
 }
 public sealed record ConversionResult(ConversionState State, string Message);
 public sealed record EngineResult(bool Success, string Error);
@@ -127,6 +134,9 @@ public static class ConversionRules
                 return $"The output file must end in {r.Preset.Extension}.";
             if (r.Encoding != null && EncodingRules.Validate(r.Encoding.Settings) is { } bad) return bad;
             if (r.Audio != null && AudioRules.Validate(r.Audio, r.Preset) is { } badAudio) return badAudio;
+            if (RemuxRules.IsContainer(r.Preset) != (r.Remux != null)) return "The remux settings are missing or do not suit this format.";
+            if (r.Remux != null && (r.Encoding != null || r.Audio != null)) return "A remux cannot also re-encode.";
+            if (r.Remux != null && RemuxRules.Validate(r.Remux, r.Preset) is { } badRemux) return badRemux;
             if (SameFile(r.Source, r.Output)) return "The output cannot be the source file.";
             if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(r.Output)))) return "The output folder does not exist.";
             if (Directory.Exists(r.Output)) return "The output name is an existing folder.";
@@ -221,6 +231,32 @@ public sealed class ConversionService
 
             var source = await _engine.ProbeAsync(r.Source, ct).ConfigureAwait(false);
             if (source == null) return End(ConversionState.Failed, "The source file could not be read as media.");
+            if (r.Remux is { } remux)
+            {
+                var (plan, why) = RemuxRules.Plan(r.Preset, remux, source);
+                if (plan == null) return End(ConversionState.Failed, why!);
+                var target = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
+                long bytes = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Seconds, r.Preset);
+                if (_freeBytes(target) is { } space && space < bytes)
+                    return End(ConversionState.Failed, $"Not enough disk space: about {bytes / 1048576:N0} MB needed, {space / 1048576:N0} MB free.");
+                temp = ConversionRules.TempPath(r.Output);
+                var length = RemuxRules.Expected(plan, source);
+                Move(ConversionState.Converting);
+                var copy = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
+                    (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, length)), ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (!copy.Success) return End(ConversionState.Failed, "Remux failed. " + copy.Error);
+                Move(ConversionState.Validating);
+                if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "FFmpeg produced no output.");
+                var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
+                if (made == null) return End(ConversionState.Failed, "The output cannot be read.");
+                var (wrong, remarks) = RemuxRules.Verify(r.Preset, plan, source, made);
+                if (wrong != null) return End(ConversionState.Failed, wrong);
+                ct.ThrowIfCancellationRequested();
+                File.Move(temp, r.Output, r.Overwrite);
+                temp = null;
+                return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Stream copy completed (no re-encoding).")));
+            }
             if (!ConversionPresets.Fits(r.Preset, source))
                 return End(ConversionState.Failed, ConversionPresets.WhyNot(r.Preset, source));
 
