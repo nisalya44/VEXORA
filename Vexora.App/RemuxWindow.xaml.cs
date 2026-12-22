@@ -7,9 +7,17 @@ using Microsoft.Win32;
 using Vexora.Core;
 namespace Vexora.App;
 
-/// <summary>Choose streams and a container. Rules live in <see cref="RemuxRules"/> and the queue.</summary>
+/// <summary>Choose files, streams and a container. Rules live in <see cref="RemuxRules"/>, <see cref="RemuxBatchItem"/> and the queue.</summary>
 public partial class RemuxWindow : Window
 {
+    private sealed class FileRow(string file) : ObservableObject
+    {
+        public RemuxBatchItem Item { get; } = new(file);
+        public string Name => Path.GetFileName(Item.Source);
+        private string _state = "Waiting";
+        public string State { get => _state; set => SetProperty(ref _state, value); }
+    }
+
     private sealed class Row(MediaStreamInfo stream) : ObservableObject
     {
         public MediaStreamInfo Stream { get; } = stream;
@@ -23,20 +31,19 @@ public partial class RemuxWindow : Window
 
     private readonly ConversionHost _host;
     private readonly string? _initial;
+    private readonly ObservableCollection<FileRow> _files = new();
     private readonly ObservableCollection<Row> _rows = new();
     private readonly CancellationTokenSource _closed = new();
+    private readonly SemaphoreSlim _reading = new(1, 1);
     private IConversionEngine? _engine;
-    private SourceProbe? _probe;
-    private string? _source;
-    private int _request;
-    private bool _custom;   // the user changed the ticks, so a new container does not reset them
 
     public RemuxWindow(ConversionHost host, string? current)
     {
         InitializeComponent();
         _host = host;
         _initial = current;
-        Height = Math.Min(640, SystemParameters.WorkArea.Height);
+        Height = Math.Min(680, SystemParameters.WorkArea.Height);
+        Files.ItemsSource = _files;
         Streams.ItemsSource = _rows;
         Closed += (_, _) => _closed.Cancel();
         Loaded += async (_, _) =>
@@ -48,90 +55,130 @@ public partial class RemuxWindow : Window
                 if (engine == null) { Status.Text = "FFmpeg was not found. Use Locate FFmpeg in Convert / Save."; return; }
                 Formats.ItemsSource = RemuxRules.Available(_host.Capabilities);
                 Formats.SelectedIndex = Formats.Items.Count > 0 ? 0 : -1;
-                if (_initial != null && File.Exists(_initial)) await OpenAsync(_initial);
+                if (_initial != null && File.Exists(_initial)) await AddSourcesAsync(new[] { _initial });
+                else Refresh();
             }
             catch (Exception ex) { Status.Text = "FFmpeg could not be used: " + ex.Message; }
         };
     }
 
     private ConversionPreset? Container => Formats.SelectedItem as ConversionPreset;
-    private List<MediaStreamInfo> Picked => _rows.Where(r => r.Picked).Select(r => r.Stream).ToList();
+    private FileRow? Current => Files.SelectedItem as FileRow;
 
-    private async Task OpenAsync(string file)
+    private async Task AddSourcesAsync(IReadOnlyList<string> files)
     {
         if (_engine == null) return;
-        int mine = ++_request;          // a newer choice wins
-        _source = null; _probe = null; _rows.Clear(); _custom = false;
-        SourceText.Text = file;
+        var added = new List<FileRow>();
+        foreach (var file in files.Select(Path.GetFullPath))
+        {
+            if (!File.Exists(file) || _files.Any(f => string.Equals(f.Item.Source, file, StringComparison.OrdinalIgnoreCase))) continue;
+            var row = new FileRow(file);
+            _files.Add(row);
+            added.Add(row);
+        }
+        if (added.Count == 0) return;
+        if (FolderBox.Text.Length == 0) FolderBox.Text = Path.GetDirectoryName(added[0].Item.Source) ?? "";
+        if (Current == null) Files.SelectedItem = added[0];
         Refresh();
-        Status.Text = "Reading streams...";
-        SourceProbe? probe = null;
+        var engine = _engine;
         try
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
-            limit.CancelAfter(TimeSpan.FromSeconds(30));
-            var engine = _engine;
-            probe = await Task.Run(() => engine.ProbeAsync(file, limit.Token), limit.Token);
+            foreach (var row in added)
+            {
+                await _reading.WaitAsync(_closed.Token);       // one ffprobe at a time
+                try
+                {
+                    if (!_files.Contains(row)) continue;       // removed while waiting
+                    row.State = "Reading...";
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
+                    limit.CancelAfter(TimeSpan.FromSeconds(30));
+                    try { row.Item.Probe = await Task.Run(() => engine.ProbeAsync(row.Item.Source, limit.Token), limit.Token); }
+                    catch (Exception) when (!_closed.IsCancellationRequested) { }
+                    if (row.Item.Probe == null) row.Item.ProbeError = "Could not be read as media.";
+                }
+                finally { _reading.Release(); }
+                if (row == Current) ShowStreams();
+                Refresh();
+            }
         }
-        catch (Exception) when (!_closed.IsCancellationRequested) { }
-        catch (OperationCanceledException) { return; }
-        if (mine != _request || _closed.IsCancellationRequested) return;
-        if (probe == null) { Status.Text = "Could not be read as media."; return; }
-        _source = file; _probe = probe;
-        FolderBox.Text = Path.GetDirectoryName(file) ?? "";
-        foreach (var s in probe.Streams.OrderBy(s => s.Index)) _rows.Add(new Row(s));
-        ApplyRecommended();
+        catch (OperationCanceledException) { }
     }
 
-    private void ApplyRecommended()
+    /// <summary>Fills the stream list for the highlighted file from its own probe and selection.</summary>
+    private void ShowStreams()
     {
-        _custom = false;
-        if (_probe != null && Container is { } c)
-        {
-            var best = RemuxRules.Recommended(c, _probe).Select(s => s.Index).ToHashSet();
-            foreach (var r in _rows) r.Picked = best.Contains(r.Index);
-        }
-        Refresh();
+        _rows.Clear();
+        if (Current?.Item is not { Probe: { } probe } item || Container is not { } c) return;
+        var picked = item.Selection(c).Select(s => s.Index).ToHashSet();
+        foreach (var s in probe.Streams.OrderBy(s => s.Index)) _rows.Add(new Row(s) { Picked = picked.Contains(s.Index) });
     }
 
     private void Refresh()
     {
         AddButton.IsEnabled = false;
         Preview.Text = "";
-        if (_probe == null || _source == null || Container is not { } c) { if (_engine != null) Status.Text = "Choose a media file."; return; }
+        if (_engine == null || Container is not { } c) return;
         bool subtitle = RemuxRules.IsSubtitleFile(c);
         Metadata.IsEnabled = !subtitle;
-        Chapters.IsEnabled = !subtitle && _probe.ChapterCount > 0;
-        var picked = Picked;
-        var problems = picked.Select(s => RemuxRules.WhyNot(c, s)).OfType<string>().ToList();
+        Chapters.IsEnabled = !subtitle && _files.Any(f => f.Item.Probe?.ChapterCount > 0);
+        int pending = 0, ready = 0;
+        foreach (var f in _files)
+        {
+            if (f.Item.Probe == null && f.Item.ProbeError == null) { pending++; continue; }
+            var problem = f.Item.Problem(c);
+            if (problem == null) ready++;
+            f.State = problem ?? $"Ready: {f.Item.Selection(c).Count} of {f.Item.Probe!.Streams.Count} stream(s)"
+                + (f.Item.Custom != null ? " (custom)" : "");
+        }
+
         var folder = FolderBox.Text.Trim();
         bool folderOk = Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
-        if (picked.Count > 0 && problems.Count == 0 && folderOk)
-            Preview.Text = "Output: " + string.Join(", ", (subtitle ? picked : picked.Take(1).ToList())
-                .Select(s => Path.GetFileName(_host.Queue.PreviewRemuxOutput(_source, subtitle ? s : null, c, folder))));
-        // Say what will be left out, so nothing disappears silently.
-        var left = _probe.Streams.Count - picked.Count;
-        Status.Text = problems.Count > 0 ? string.Join("\n", problems)
-            : picked.Count == 0 ? $"No stream selected. {c.Name} may not support any stream of this file."
+        if (folderOk && Current?.Item is { Probe: not null } item && item.Problem(c) == null)
+        {
+            var streams = item.Selection(c);
+            Preview.Text = "Highlighted file: " + string.Join(", ", (subtitle ? streams : streams.Take(1).ToList())
+                .Select(s => Path.GetFileName(_host.Queue.PreviewRemuxOutput(item.Source, subtitle ? s : null, c, folder))))
+                + (_files.Count > 1 ? "  (same names are numbered when added)" : "");
+        }
+
+        int skipped = _files.Count - pending - ready;
+        Status.Text = _files.Count == 0 ? "Add one or more media files."
+            : pending > 0 ? $"Reading {pending} file(s)..."
             : !folderOk ? "Choose an existing destination folder."
-            : $"{picked.Count} stream(s) will be copied" + (left > 0 ? $", {left} left out." : ".")
-              + (subtitle && picked.Count > 1 ? " One file per subtitle." : "");
-        AddButton.IsEnabled = picked.Count > 0 && problems.Count == 0 && folderOk;
+            : $"{ready} file(s) ready" + (skipped > 0 ? $", {skipped} will be skipped (see Status)." : ".")
+              + (Current?.Item.Problem(c) is { } why ? "\n" + why : "");
+        AddButton.IsEnabled = pending == 0 && ready > 0 && folderOk;
     }
 
-    private void FormatChanged(object s, SelectionChangedEventArgs e) { if (_custom) Refresh(); else ApplyRecommended(); }
-    private void SelectRecommended(object s, RoutedEventArgs e) => ApplyRecommended();
-    private void SelectNone(object s, RoutedEventArgs e) { _custom = true; foreach (var r in _rows) r.Picked = false; Refresh(); }
-    private void PickClicked(object s, RoutedEventArgs e) { _custom = true; Refresh(); }
+    private void SaveTicks()
+    {
+        if (Current is { } f) f.Item.Custom = _rows.Where(r => r.Picked).Select(r => r.Index).ToHashSet();
+        Refresh();
+    }
+
+    private void FileChanged(object s, SelectionChangedEventArgs e) { ShowStreams(); Refresh(); }
+    private void FormatChanged(object s, SelectionChangedEventArgs e) { ShowStreams(); Refresh(); }
+    private void PickClicked(object s, RoutedEventArgs e) => SaveTicks();
+    private void SelectNone(object s, RoutedEventArgs e) { foreach (var r in _rows) r.Picked = false; if (_rows.Count > 0) SaveTicks(); }
+    private void ResetFile(object s, RoutedEventArgs e) { if (Current is { } f) f.Item.Custom = null; ShowStreams(); Refresh(); }
+    private void ResetAll(object s, RoutedEventArgs e) { foreach (var f in _files) f.Item.Custom = null; ShowStreams(); Refresh(); }
     private void OptionClicked(object s, RoutedEventArgs e) => Refresh();
     private void FolderChanged(object s, TextChangedEventArgs e) => Refresh();
 
-    private async void SelectFile(object s, RoutedEventArgs e)
+    private void RemoveFiles(object s, RoutedEventArgs e)
     {
-        var d = new OpenFileDialog { Filter = "Media files|*.mp4;*.mkv;*.mov;*.webm;*.ts;*.m2ts;*.m4v;*.avi;*.m4a;*.mka;*.srt;*.ass;*.vtt|All files|*.*" };
+        foreach (var f in Files.SelectedItems.Cast<FileRow>().ToList()) _files.Remove(f);
+        if (Current == null && _files.Count > 0) Files.SelectedItem = _files[0];
+        ShowStreams();
+        Refresh();
+    }
+
+    private async void SelectFiles(object s, RoutedEventArgs e)
+    {
+        var d = new OpenFileDialog { Multiselect = true, Filter = "Media files|*.mp4;*.mkv;*.mov;*.webm;*.ts;*.m2ts;*.m4v;*.avi;*.m4a;*.mka;*.srt;*.ass;*.vtt|All files|*.*" };
         if (d.ShowDialog(this) != true) return;
-        try { await OpenAsync(d.FileName); }
-        catch (Exception ex) { Status.Text = "The file could not be opened: " + ex.Message; }
+        try { await AddSourcesAsync(d.FileNames); }
+        catch (Exception ex) { Status.Text = "The files could not be added: " + ex.Message; }
     }
 
     private void BrowseFolder(object s, RoutedEventArgs e)
@@ -140,13 +187,16 @@ public partial class RemuxWindow : Window
         if (d.ShowDialog(this) == true) FolderBox.Text = d.FolderName;
     }
 
-    private void AddJob(object s, RoutedEventArgs e)
+    private void AddJobs(object s, RoutedEventArgs e)
     {
-        if (_probe == null || _source == null || Container is not { } c) return;
-        var (added, rejected) = _host.Queue.AddRemux(_source, _probe, Picked, c, FolderBox.Text.Trim(),
+        if (Container is not { } c) return;
+        var (added, rejected) = _host.Queue.AddRemuxBatch(_files.Select(f => f.Item).ToList(), c, FolderBox.Text.Trim(),
             Metadata.IsChecked == true, Chapters.IsChecked == true);
         if (rejected.Count > 0)
-            MessageBox.Show(this, $"Added {added}. Not added {rejected.Count}:\n\n{string.Join('\n', rejected.Take(12).Select(r => r.Reason))}", "Remux / Export");
+        {
+            var lines = rejected.Take(12).Select(r => $"{Path.GetFileName(r.Source)}: {r.Reason}");
+            MessageBox.Show(this, $"Added {added} job(s). Not added {rejected.Count}:\n\n{string.Join('\n', lines)}{(rejected.Count > 12 ? "\n..." : "")}", "Remux / Export");
+        }
         if (added > 0) DialogResult = true;
     }
 }
