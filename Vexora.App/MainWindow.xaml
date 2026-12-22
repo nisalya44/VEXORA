@@ -19,6 +19,7 @@
     <MenuItem Header="Remux / Export..." Click="ShowRemux"/>
     <MenuItem Header="Trim / Extract Clip..." Click="ShowClip"/>
     <MenuItem Header="Edit Metadata..." Click="ShowMetadata"/>
+    <MenuItem Header="Batch Edit Metadata..." Click="ShowBatchMetadata"/>
     <MenuItem Header="Conversion Queue..." Click="ShowConversionQueue"/>
     <MenuItem Header="Reminders &amp; Notifications..." Click="ShowNotificationCenter"/>
     <MenuItem x:Name="RecentMenu" Header="Open Recent Media" SubmenuOpened="RecentOpened"><MenuItem Header="(empty)" IsEnabled="False"/></MenuItem>

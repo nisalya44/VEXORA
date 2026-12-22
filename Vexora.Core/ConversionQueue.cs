@@ -324,25 +324,64 @@ public sealed class ConversionQueueService
     /// <summary>Queues a metadata edit that writes a new "_tagged" copy. The source is never a possible output.</summary>
     public (ConversionJob? Job, string? Error) AddMetadata(string source, SourceProbe probe, IReadOnlyDictionary<string, string> edits, string folder)
     {
+        (ConversionJob? Job, string? Error) result;
+        lock (_gate)
+        {
+            result = QueueMetadata(source, probe, edits, folder);
+            if (result.Job != null) Save();
+        }
+        if (result.Job != null) Changed?.Invoke();
+        return result;
+    }
+
+    /// <summary>
+    /// Queues one independent metadata job per file, saving once.
+    /// A file that cannot be queued is reported and does not stop the others.
+    /// </summary>
+    public (IReadOnlyList<ConversionJob> Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddMetadataBatch(
+        IEnumerable<MetadataBatchItem> items, IReadOnlyDictionary<string, string> common, string folder)
+    {
+        var added = new List<ConversionJob>();
+        var rejected = new List<(string, string)>();
+        lock (_gate)
+        {
+            foreach (var item in items)
+            {
+                try
+                {
+                    var plan = item.Plan(common);
+                    if (plan.Problem != null) { rejected.Add((item.Source, plan.Problem)); continue; }
+                    var (job, error) = QueueMetadata(item.Source, item.Probe!, plan.Edits, folder);
+                    if (job != null) added.Add(job);
+                    else rejected.Add((item.Source, error!));
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+                {
+                    rejected.Add((item.Source, "The path is not valid: " + ex.Message));
+                }
+            }
+            if (added.Count > 0) Save();
+        }
+        if (added.Count > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    // Caller holds _gate and saves.
+    private (ConversionJob? Job, string? Error) QueueMetadata(string source, SourceProbe probe, IReadOnlyDictionary<string, string> edits, string folder)
+    {
         if (MetadataRules.FormatFor(source) is not { } format) return (null, "Metadata editing is not supported for this file type.");
         var settings = new RemuxSettings { Streams = MetadataRules.Streams(format, probe).Select(RemuxStreamPick.From).ToArray(),
             TagEdits = new Dictionary<string, string>(edits) };
         if (MetadataRules.Plan(format, settings, probe).Error is { } why) return (null, why);
         if (!File.Exists(source)) return (null, "The source file was not found.");
         if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
-        ConversionJob job;
-        lock (_gate)
-        {
-            if (_jobs.Any(j => Active(j) && j.Remux?.TagEdits is { } old && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
-                    && old.Count == edits.Count && old.All(t => edits.TryGetValue(t.Key, out var v) && v == t.Value)
-                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
-                return (null, "That change is already in the queue.");
-            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_tagged", format.Extension),
-                PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
-            _jobs.Add(job);
-            Save();
-        }
-        Changed?.Invoke();
+        if (_jobs.Any(j => Active(j) && j.Remux?.TagEdits is { } old && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                && old.Count == edits.Count && old.All(t => edits.TryGetValue(t.Key, out var v) && v == t.Value)
+                && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+            return (null, "That change is already in the queue.");
+        var job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_tagged", format.Extension),
+            PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+        _jobs.Add(job);
         return (job, null);
     }
 
@@ -390,6 +429,9 @@ public sealed class ConversionQueueService
         lock (_gate) { if (_closing || _requested.Contains(id)) return; _requested.Add(id); Notice = ""; Wake(); }
         Changed?.Invoke();
     }
+
+    /// <summary>Runs these jobs in order without starting the rest of the queue.</summary>
+    public void RunJobs(IEnumerable<string> ids) { foreach (var id in ids) RunJob(id); }
 
     /// <summary>The active job finishes; nothing further starts.</summary>
     public void Pause() { lock (_gate) { _all = false; _requested.Clear(); } Changed?.Invoke(); }

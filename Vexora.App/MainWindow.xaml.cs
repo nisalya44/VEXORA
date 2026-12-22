@@ -747,6 +747,12 @@ public partial class MainWindow : Window
         if (new MetadataWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowBatchMetadata(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (new MetadataBatchWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private RecordingLibraryService? _recordings; private RecordingsWindow? _recordingsWin;
 
     private void ShowRecordings(object s, RoutedEventArgs e)
