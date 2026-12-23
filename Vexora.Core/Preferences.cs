@@ -76,6 +76,8 @@ public sealed class PlaybackSettings
     public int DefaultVolume { get; set; } = 80;
     public double DefaultSpeed { get; set; } = 1;
     public bool AutoplayNext { get; set; } = true;
+    /// <summary>Idle seconds before the full-screen control bar hides; 0 = never.</summary>
+    public int ControlsHideSeconds { get; set; } = ControlBarRules.DefaultSeconds;
     /// <summary>Phase 7D. Real-time visualizer for audio-only files.</summary>
     public bool VisualizerEnabled { get; set; } = true;
     public VisualizerStyle VisualizerStyle { get; set; }
@@ -92,7 +94,8 @@ public sealed class PlaybackSettings
 
     public PlaybackSettings Sanitize()
     {
-        DefaultVolume = Math.Clamp(DefaultVolume, 0, 100);
+        DefaultVolume = VolumeBoost.Clamp(DefaultVolume);
+        ControlsHideSeconds = ControlBarRules.Clean(ControlsHideSeconds);
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;
         DefaultSpeed = SpeedChoices.OrderBy(s => Math.Abs(s - DefaultSpeed)).First();
         if (!Enum.IsDefined(VisualizerStyle)) VisualizerStyle = VisualizerStyle.Bars;
@@ -212,6 +215,7 @@ public static class ShortcutActions
         new("CaptureScreenshot", "Capture screenshot", "Video", "Ctrl+Shift+S"),
         // Ctrl+Alt+S was the suggestion, but ShortcutGesture rejects Alt combinations on purpose, so the manager uses Ctrl+Shift+G (G for gallery).
         new("ScreenshotManager", "Open Screenshot Manager", "Video", "Ctrl+Shift+G"),
+        new("ToggleControls", "Hide / show the control bar", "Video", "C"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);
@@ -345,6 +349,9 @@ public sealed class SessionState
     public string? LastMediaPath { get; set; }
     public bool PanelVisible { get; set; }
     public int PanelTab { get; set; }
+    /// <summary>Phase 7E. The volume last chosen with the player controls (0-400); null until one is chosen.</summary>
+    public int? Volume { get; set; }
+    public bool ExtraLoud { get; set; }
     public WindowBounds? Window { get; set; }
     public WindowBounds? PreferencesWindow { get; set; }
     public List<ResumePoint> ResumePoints { get; set; } = new();
@@ -516,6 +523,7 @@ public sealed class SessionState
     public SessionState Sanitize()
     {
         PanelTab = Math.Clamp(PanelTab, 0, MaxPanelTab);
+        if (Volume is int v) Volume = VolumeBoost.Clamp(v);
         if (Window != null && !Window.IsValid()) Window = null;
         if (PreferencesWindow != null && !PreferencesWindow.IsValid()) PreferencesWindow = null;
         if (string.IsNullOrWhiteSpace(LastMediaPath)) LastMediaPath = null;

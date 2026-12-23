@@ -59,7 +59,13 @@ public sealed class VlcPlayer : IPlayer
     public long Time => Math.Max(0, Native.Time);
     public long Length => Math.Max(0, Native.Length);
     public float Position { get => Math.Max(0, Native.Position); set { if (Native.IsSeekable) Native.Position = value; } }
-    public int Volume { get => Native.Volume; set => Native.Volume = value; }
+    private int _volume = -1;           // the last value asked for, so rounding to engine steps never shows through
+    /// <summary>0-400 %. Above 100 LibVLC amplifies the samples itself (see <see cref="VolumeBoost"/>).</summary>
+    public int Volume
+    {
+        get { int engine = Native.Volume; return _volume >= 0 && engine == VolumeBoost.ToEngine(_volume) ? _volume : VolumeBoost.FromEngine(engine); }
+        set { _volume = VolumeBoost.Clamp(value); Native.Volume = VolumeBoost.ToEngine(_volume); }
+    }
     public bool Mute { get => Native.Mute; set => Native.Mute = value; }
     public float Rate { set => Native.SetRate(value); }
 
@@ -173,10 +179,21 @@ public sealed class VlcPlayer : IPlayer
         catch { return null; }
     }
 
+    private EqSettings? _userEq;
+    private bool _extraLoud;
+    /// <summary>Adds the Extra Loud lift on top of the user's equalizer, live.</summary>
+    public bool ExtraLoud
+    {
+        get => _extraLoud;
+        set { if (_extraLoud == value) return; _extraLoud = value; ApplyEqualizer(_userEq); }
+    }
+
     public bool ApplyEqualizer(EqSettings? s)
     {
+        _userEq = s?.Clone();
         try
         {
+            if (_extraLoud) s = Core.ExtraLoud.Apply(s);
             if (s == null || !s.Enabled)
             {
                 var ok = Native.UnsetEqualizer();

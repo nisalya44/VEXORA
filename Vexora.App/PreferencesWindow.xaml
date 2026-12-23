@@ -161,13 +161,18 @@
        <StackPanel>
         <app:SettingRow Title="Default volume" Description="Used when VEXORA starts. Changing it here also sets the volume now; the volume slider on the player keeps working as usual.">
          <StackPanel Orientation="Horizontal">
-          <Slider Width="200" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="{Binding DefaultVolume}"/>
+          <Slider Width="200" Minimum="0" Maximum="400" SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1" ToolTip="Above 100% the audio is amplified and may distort" Value="{Binding DefaultVolume}"/>
           <TextBlock Text="{Binding DefaultVolume, StringFormat={}{0}%}" Width="46" TextAlignment="Right" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
          </StackPanel>
         </app:SettingRow>
         <app:SettingRow Title="Default playback speed" Description="Also changes the current speed when you pick a different default.">
          <ComboBox Width="140" Height="30" SelectedIndex="{Binding SpeedIndex}">
           <ComboBoxItem Content="0.5x"/><ComboBoxItem Content="0.75x"/><ComboBoxItem Content="1x (normal)"/><ComboBoxItem Content="1.25x"/><ComboBoxItem Content="1.5x"/><ComboBoxItem Content="2x"/>
+         </ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="Hide the control bar in full screen" Description="After this long without moving the mouse, while the side panel is closed. Move the mouse to bring it back, or press C to hide and show it.">
+         <ComboBox Width="140" Height="30" SelectedValuePath="Tag" SelectedValue="{Binding ControlsHideSeconds}">
+          <ComboBoxItem Content="Never" Tag="{x:Static app:HideChoices.Never}"/><ComboBoxItem Content="3 seconds" Tag="{x:Static app:HideChoices.Three}"/><ComboBoxItem Content="5 seconds" Tag="{x:Static app:HideChoices.Five}"/><ComboBoxItem Content="10 seconds" Tag="{x:Static app:HideChoices.Ten}"/><ComboBoxItem Content="15 seconds" Tag="{x:Static app:HideChoices.Fifteen}"/><ComboBoxItem Content="30 seconds" Tag="{x:Static app:HideChoices.Thirty}"/><ComboBoxItem Content="60 seconds" Tag="{x:Static app:HideChoices.Sixty}"/>
          </ComboBox>
         </app:SettingRow>
         <app:SettingRow Title="Autoplay the next track" Description="When a track ends, continue with the queue or the next playlist item. Off: playback just stops. Repeat One still repeats.">

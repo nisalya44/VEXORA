@@ -67,6 +67,7 @@ public partial class MainWindow : Window
         RebuildShortcuts();
         StartShotButtonWatch();
         StartVisualizer();
+        StartControlBarWatch();
         ApplyScale();
         settings.Changed += OnSettingsChanged;
         Loaded += async (_, _) =>
@@ -903,6 +904,7 @@ public partial class MainWindow : Window
         WindowStyle = enter ? WindowStyle.None : WindowStyle.SingleBorderWindow;
         ResizeMode = enter ? ResizeMode.NoResize : ResizeMode.CanResize;
         Bar.Visibility = enter ? Visibility.Collapsed : Visibility.Visible;
+        ShowControlBar();                                  // the idle time starts afresh in both directions
         WindowState = enter ? WindowState.Maximized : _prevState;
         Overlay.Focus();                                   // Esc and F must work straight away in both directions
         _surfaceTimer.Stop(); _surfaceTimer.Start();       // repaint the video area once the new size has settled
@@ -964,6 +966,7 @@ public partial class MainWindow : Window
             case "AudioDelayDown": _av.AdjustAudioDelay(-50); break;
             case "AudioDelayUp": _av.AdjustAudioDelay(50); break;
             case "Fullscreen": ToggleFullscreen(); break;
+            case "ToggleControls": ToggleControlBar(); break;
             case "ToggleSubtitles": _vm.ToggleSubtitlesCommand.Execute(null); break;
             case "NextSubtitle": _av.CycleSubtitle(); break;
             case "SubDelayDown": _av.AdjustSubtitleDelay(-50); break;
