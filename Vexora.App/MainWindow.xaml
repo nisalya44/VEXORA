@@ -112,6 +112,7 @@
    <MenuItem Header="V_iew">
     <MenuItem Header="Playlist" Command="{Binding TogglePlaylistCommand}"/>
     <MenuItem Header="Library" Click="ShowLibrary"/>
+    <MenuItem Header="Movies and TV Shows..." Click="ShowMoviesTv"/>
     <MenuItem Header="Recent History" Click="ShowRecent"/>
     <MenuItem Header="Continue Watching" Click="ShowContinue"/>
     <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>

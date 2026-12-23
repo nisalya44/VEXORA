@@ -62,6 +62,12 @@ public partial class MainWindow : Window
         _lib.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryViewModel.ViewMode)) Dispatcher.BeginInvoke(new Action(RestoreLibSelection), DispatcherPriority.Loaded); };
         RecentPanel.DataContext = _lib;
         _vm.Opened += path => { if (settings.Current.Playback.Engine.SaveRecentItems) _lib.Record(path); };
+        _dataDirectory = store.DataDirectory;
+        _vm.Completed += path =>
+        {
+            try { new Vexora.Infrastructure.TitleRecordStore(System.IO.Path.Combine(_dataDirectory, "titles.json")).MarkWatched(path); _moviesTv?.Refresh(); _mgr.Smart?.TitlesChanged(); }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _vm.Status = "Could not save watched state"; }
+        };
         var smart = new SmartPlaylistManager(store.DataDirectory, _mgr, _vm);
         _mgr.Smart = smart;
         _lib.RowsPublished += smart.Update;
@@ -281,6 +287,21 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- library and recent
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
+    private string _dataDirectory = "";
+    private MoviesTvWindow? _moviesTv;
+    private void ShowMoviesTv(object s, RoutedEventArgs e)
+    {
+        if (_mgr.Smart is not { } smart) return;
+        _moviesTv = new MoviesTvWindow(smart.Rows, _dataDirectory, path => _vm.PlayPath(path),
+            path => _settings.Current.Session.FindResume(path) is { Completed: false } r ? r.Position : 0,
+            row => _lib.ToggleFavoriteAsync(new[] { row })) { Owner = this };
+        Action<IReadOnlyList<LibraryRow>> changed = rows => _moviesTv?.Update(rows);
+        _lib.RowsPublished += changed;
+        _moviesTv.ShowDialog();
+        _lib.RowsPublished -= changed;
+        smart.TitlesChanged();
+        _moviesTv = null;
+    }
     private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }
     private void ShowContinue(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedItem = ContinueTab; }
 

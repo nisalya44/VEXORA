@@ -283,6 +283,9 @@ public partial class MainViewModel : ObservableObject
     public string? PlayingPath => _playingPath;
     private bool IsPlayingPath(string path) => SamePath(_playingPath, ResumeRules.NormalizePath(path));
 
+    /// <summary>A file was played through to the end.</summary>
+    public event Action<string>? Completed;
+
     /// <summary>
     /// Stores where the file that is loaded in the player is. Positions come from the engine's real time, the record is keyed by the
     /// file actually playing (not by the selection), and nothing is written when the position has barely moved. The write itself goes
@@ -298,6 +301,9 @@ public partial class MainViewModel : ObservableObject
         var outcome = S.Checkpoint(path, t, len, _playingFile, Pb.CompletionPercent, _naturalProgress, ended, DateTime.Now);
         if (outcome is CheckpointOutcome.Saved or CheckpointOutcome.Unchanged) { _lastCpPath = path; _lastCpTimeMs = t; }
         if (outcome == CheckpointOutcome.Completed) _completedFlag = true;
+        // Movie/TV watched state: only for real playback to the end, never for a seek alone.
+        if (_naturalProgress && outcome != CheckpointOutcome.Ignored
+            && ResumeRules.Classify(t, len, Pb.CompletionPercent, true, ended) == CheckpointKind.Complete) Completed?.Invoke(path);
         if (outcome is CheckpointOutcome.Saved or CheckpointOutcome.Completed) { _settings.Save(); ResumeChanged?.Invoke(); }
     }
 

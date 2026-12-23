@@ -12,6 +12,7 @@ public sealed class SmartPlaylistWindow : Window
         (SmartField.Title, "Title or file name"), (SmartField.Path, "Folder or path"), (SmartField.DateAdded, "Date added"),
         (SmartField.LastPlayed, "Last played"), (SmartField.Duration, "Length (minutes)"), (SmartField.Artist, "Artist"),
         (SmartField.Album, "Album"), (SmartField.FileState, "File state"),
+        (SmartField.VideoType, "Movie / TV type"), (SmartField.Watched, "Watched"), (SmartField.Series, "TV series"),
     };
 
     private static string Label(SmartOperator op, SmartField f) => op switch
@@ -104,7 +105,8 @@ public sealed class SmartPlaylistWindow : Window
             string[]? choices = Field() switch
             {
                 SmartField.MediaType => new[] { "Video", "Audio" }, SmartField.Favorite => new[] { "Yes", "No" },
-                SmartField.FileState => new[] { "Present", "Missing" }, _ => null,
+                SmartField.FileState => new[] { "Present", "Missing" },
+                SmartField.VideoType => new[] { "Movie", "TV episode", "Unmatched" }, SmartField.Watched => new[] { "Yes", "No" }, _ => null,
             };
             if (!SmartRules.NeedsValue(Op())) { holder.Content = null; value = () => ""; }
             else if (choices != null)

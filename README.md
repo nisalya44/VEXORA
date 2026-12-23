@@ -319,3 +319,7 @@ Limitations:
 - Length, artist and album are only known for files whose details VEXORA has already read (select a file in Library). Smart Playlists never scan for them.
 - "Last played" uses Recent History (up to 100 entries). Clearing it, or turning off saving recent items, changes what "not in history" matches.
 - The Smart Playlist on screen is not restored after a restart; your last manual playlist is.
+
+## Movie & TV recognition (Phase 7L, core only)
+
+Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.

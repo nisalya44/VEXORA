@@ -63,6 +63,8 @@ public sealed class LibraryRow
     }
 
     public string Path { get; }
+    /// <summary>Watched state and manual correction, used by the movie and TV rules.</summary>
+    public TitleRecord? Titles { get; set; }
     public string FileName { get; }
     /// <summary>Format without the dot, upper case (MP4, FLAC). Empty if the file has no extension.</summary>
     public string Extension { get; }

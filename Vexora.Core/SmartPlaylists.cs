@@ -5,7 +5,7 @@ namespace Vexora.Core;
 
 // Phase 7K: rule-based playlists. A definition stores rules only; its members are worked out from the library rows. No disk, no WPF.
 
-public enum SmartField { Unknown = 0, MediaType, Format, Favorite, Tag, Title, Path, DateAdded, LastPlayed, Duration, Artist, Album, FileState }
+public enum SmartField { Unknown = 0, MediaType, Format, Favorite, Tag, Title, Path, DateAdded, LastPlayed, Duration, Artist, Album, FileState, VideoType, Watched, Series }
 
 public enum SmartOperator { Unknown = 0, Is, IsNot, Contains, NotContains, GreaterThan, LessThan, InLastDays, NotInLastDays, Never, IsUnknown }
 
@@ -77,8 +77,8 @@ public static class SmartRules
 
     public static IReadOnlyList<SmartOperator> OperatorsFor(SmartField field) => field switch
     {
-        SmartField.MediaType or SmartField.Format or SmartField.Favorite or SmartField.FileState => Choice,
-        SmartField.Tag or SmartField.Title or SmartField.Path => Text,
+        SmartField.MediaType or SmartField.Format or SmartField.Favorite or SmartField.FileState or SmartField.VideoType or SmartField.Watched => Choice,
+        SmartField.Tag or SmartField.Title or SmartField.Path or SmartField.Series => Text,
         SmartField.Artist or SmartField.Album => MediaText,
         SmartField.DateAdded => Added,
         SmartField.LastPlayed => Played,
@@ -103,6 +103,8 @@ public static class SmartRules
         {
             SmartField.MediaType => Is(v, "Video") || Is(v, "Audio") ? null : "Choose Video or Audio.",
             SmartField.Favorite => Is(v, "Yes") || Is(v, "No") ? null : "Choose Yes or No.",
+            SmartField.VideoType => Is(v, "Movie") || Is(v, "TV episode") || Is(v, "Unmatched") ? null : "Choose a video type.",
+            SmartField.Watched => Is(v, "Yes") || Is(v, "No") ? null : "Choose Yes or No.",
             SmartField.FileState => Is(v, "Present") || Is(v, "Missing") ? null : "Choose Present or Missing.",
             SmartField.DateAdded or SmartField.LastPlayed => int.TryParse(v, out int d) && d >= 1 && d <= MaxDays ? null : $"Enter a number of days from 1 to {MaxDays}.",
             SmartField.Duration => Number(v, out double m) && m >= 0 && m <= MaxMinutes ? null : "Enter a length in minutes, such as 90.",
@@ -138,6 +140,8 @@ public static class SmartRules
             return hit != not;
         }
 
+        ParsedTitle Parsed() => r.Titles?.Correction ?? MediaTitleParser.Parse(r.Path);
+
         bool Known(string? s) => c.Operator == SmartOperator.IsUnknown ? string.IsNullOrEmpty(s) : !string.IsNullOrEmpty(s) && Texts(s);
 
         bool Dated(DateTime? when)
@@ -150,6 +154,11 @@ public static class SmartRules
         switch (c.Field)
         {
             case SmartField.MediaType: return Is(r.Kind, v) != not;
+            case SmartField.VideoType:
+                var kind = Parsed().Kind;
+                return r.IsVideo && Is(kind == TitleKind.Episode ? "TV episode" : kind.ToString(), v) != not;
+            case SmartField.Watched: return r.IsVideo && ((r.Titles?.Watched == true) == Is(v, "Yes")) != not;
+            case SmartField.Series: return r.IsVideo && Texts(Parsed() is { Kind: TitleKind.Episode } t ? t.Title : null);
             case SmartField.Format: return Is(r.Extension, v.TrimStart('.')) != not;
             case SmartField.Favorite: return (r.Favorite == Is(v, "Yes")) != not;
             case SmartField.FileState: return (r.IsMissing == Is(v, "Missing")) != not;
