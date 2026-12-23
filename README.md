@@ -276,3 +276,8 @@ Preferences has a new **Audio, Video & Codecs** page: interface behaviour, audio
 - Picture subtitles larger than the video's shape are scaled to fit inside the frame.
 
 **Troubleshooting:** "no 'subtitles' filter" means install a full FFmpeg build. "No subtitle line would be visible" means check that the file matches the video, and check the delay.
+
+## A-B repeat
+
+Playback > A-B Repeat, or the A-B button (A, then B, then off). Shortcuts: Shift+[ sets A, Shift+] sets B, Shift+L clears.
+Works with local files and seekable streams. Loop points are never saved. Seeking outside the range, Stop or changing media clears the loop.

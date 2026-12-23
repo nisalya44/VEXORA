@@ -1031,6 +1031,9 @@ public partial class MainWindow : Window
                 _video.SetDeinterlace(_video.CurrentDeinterlace.Length == 0 ? "blend" : "");
                 _vm.Status = "Deinterlace: " + _video.DeinterlaceText; break;
             case "Quit": Close(); break;
+            case "LoopSetA": _vm.SetLoopA(); break;
+            case "LoopSetB": _vm.SetLoopB(); break;
+            case "LoopClear": _vm.ClearLoop(); break;
             default: return false;
         }
         return true;
@@ -1130,6 +1133,11 @@ public partial class MainWindow : Window
         Timeline.MarkerClicked += m => _bookmarks.JumpToMarker(m);
         _player.MediaStarted += () => Dispatcher.BeginInvoke(new Action(_chapters.OnMediaStarted));   // LibVLC thread: hop to the UI thread
     }
+
+    private void SetLoopA(object s, RoutedEventArgs e) => _vm.SetLoopA();
+    private void SetLoopB(object s, RoutedEventArgs e) => _vm.SetLoopB();
+    private void ClearLoop(object s, RoutedEventArgs e) => _vm.ClearLoop();
+    private void CycleLoop(object s, RoutedEventArgs e) => _vm.CycleLoop();
 
     private void OpenJumpToTime()
     {

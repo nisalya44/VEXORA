@@ -253,6 +253,10 @@ public static class ShortcutActions
         new("CycleZoom", "Cycle zoom", "Video", "Z"),
         new("ToggleDeinterlace", "Deinterlace on / off", "Video", "D"),
         new("Quit", "Quit VEXORA", "General", "Ctrl+Q"),
+        // Phase 7H. Added last so a key already saved for another action is never taken over.
+        new("LoopSetA", "A-B repeat: set A", "Playback", "Shift+OemOpenBrackets"),
+        new("LoopSetB", "A-B repeat: set B", "Playback", "Shift+OemCloseBrackets"),
+        new("LoopClear", "A-B repeat: clear", "Playback", "Shift+L"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);

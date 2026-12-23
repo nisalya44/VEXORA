@@ -52,6 +52,14 @@
     <MenuItem Header="Previous Bookmark" Tag="PrevBookmark" Click="PrevBookmark"/>
     <MenuItem Header="Next Bookmark" Tag="NextBookmark" Click="NextBookmark"/>
     <MenuItem Header="Show Bookmarks" Tag="ShowBookmarks" Click="ShowBookmarks"/>
+    <Separator/>
+    <MenuItem Header="A-B Repeat">
+     <MenuItem Header="Set A" Tag="LoopSetA" Click="SetLoopA"/>
+     <MenuItem Header="Set B" Tag="LoopSetB" Click="SetLoopB"/>
+     <MenuItem Header="Clear A-B" Tag="LoopClear" Click="ClearLoop"/>
+     <Separator/>
+     <MenuItem Header="{Binding LoopStatus}" IsEnabled="False"/>
+    </MenuItem>
    </MenuItem>
    <MenuItem Header="_Audio">
     <MenuItem x:Name="AudioTrackMenu" Header="Audio Tracks" SubmenuOpened="AudioTracksOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
@@ -118,7 +126,7 @@
   </Border>
   <Border x:Name="BottomBar" DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="{DynamicResource ControlPad}">
    <StackPanel>
-    <app:TimelineBar x:Name="Timeline" Fraction="{Binding TimelinePosition, Mode=OneWay}" DurationMs="{Binding DurationMs, Mode=OneWay}"/>
+    <app:TimelineBar x:Name="Timeline" Fraction="{Binding TimelinePosition, Mode=OneWay}" DurationMs="{Binding DurationMs, Mode=OneWay}" LoopStartMs="{Binding LoopStartMs, Mode=OneWay}" LoopEndMs="{Binding LoopEndMs, Mode=OneWay}"/>
     <Grid x:Name="ControlRow" Margin="0,6,0,0" SizeChanged="FitControls">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -148,12 +156,14 @@
      <StackPanel x:Name="TimeKeys" SizeChanged="FitControls" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
       <TextBlock Text="{Binding Clock, Mode=OneWay}" MouseLeftButtonUp="ToggleClock" Cursor="Hand" Background="Transparent" ToolTip="Click to switch between total time and time left" Foreground="{DynamicResource Text}" VerticalAlignment="Center" FontFamily="Consolas"/>
       <TextBlock x:Name="ChapterLabel" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="240" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+      <TextBlock Text="{Binding LoopText, Mode=OneWay}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
      </StackPanel>
      <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis"/>
      <StackPanel x:Name="RightKeys" Grid.Column="3" Orientation="Horizontal">
       <ComboBox Width="68" Height="30" VerticalAlignment="Center" Margin="0,0,6,0" SelectedItem="{Binding Speed}" ItemStringFormat="{}{0}x" ToolTip="Playback speed">
        <sys:Double>0.5</sys:Double><sys:Double>0.75</sys:Double><sys:Double>1</sys:Double><sys:Double>1.25</sys:Double><sys:Double>1.5</sys:Double><sys:Double>2</sys:Double>
       </ComboBox>
+      <Button Style="{StaticResource IconButton}" Click="CycleLoop" ToolTip="{Binding LoopStatus}" AutomationProperties.Name="A-B repeat"><TextBlock Text="A-B" FontWeight="Bold" FontSize="11"/></Button>
       <Button x:Name="SubBtn" Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding MuteCommand}" ToolTip="Mute"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoVolume}"/></Button>
       <Grid Width="140" VerticalAlignment="Center" Margin="2,0,4,0">

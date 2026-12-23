@@ -148,7 +148,7 @@ public partial class MainViewModel : ObservableObject
         // VLC raises events on its own thread; hop to the UI thread.
         // The generation is read on the engine's thread, when the event is raised, and compared on the UI thread.
         void OnUi(Action a) { int gen = _sourceGen; ui.BeginInvoke(() => { if (gen == _sourceGen) a(); }); }
-        player.Ended += () => OnUi(() => { if (StreamLoaded) OnStreamEnded(); else { OnEnded(); GoNext(true); } });
+        player.Ended += () => OnUi(() => { if (LoopHandlesEnd()) return; if (StreamLoaded) OnStreamEnded(); else { OnEnded(); GoNext(true); } });
         player.ReadyChanged += () => ui.BeginInvoke(() => ProcessPendingResume());
         player.Failed += () => OnUi(() => { if (StreamLoaded) OnStreamFailed(); else OnFileFailed(); });
         player.MediaStarted += () => OnUi(() => ChangeStream(_stream.OnPlaying));
@@ -185,6 +185,7 @@ public partial class MainViewModel : ObservableObject
             if (len != _lastLen) { _lastLen = len; OnPropertyChanged(nameof(DurationMs)); }
             bool canSeek = CanSeek;
             if (canSeek != _lastCanSeek) { _lastCanSeek = canSeek; OnPropertyChanged(nameof(CanSeek)); }
+            RunLoop();
         };
         _uiTimer.Start();
     }
@@ -215,7 +216,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    public double Position { get => _player.Position; set { if (!CanSeek) return; _seekTick = Environment.TickCount64; NoteSeek(); _player.Position = (float)value; } }
+    public double Position { get => _player.Position; set { if (!CanSeek) return; _seekTick = Environment.TickCount64; NoteSeek(); LoopUserSeek((long)(value * _player.Length)); _player.Position = (float)value; } }
 
     // ---- Phase 3B: timeline ----
     /// <summary>Playback position 0..1 for the timeline. Updated ~15x per second, and immediately after a seek.</summary>
@@ -302,7 +303,7 @@ public partial class MainViewModel : ObservableObject
             _lastTimeMs = _player.Time; _lastLenMs = _player.Length;
             if (_lastTimeMs > 1000) (Manager as PlaylistManager)?.ClearFailed();   // something really played again
             if (_pending == null && now - _lastUserSeekTick > ResumeRules.NaturalProgressMs) _naturalProgress = true;
-            if (!_completedFlag && _naturalProgress && _lastLenMs >= ResumeRules.MinMediaMs
+            if (!_ab.Active && !_completedFlag && _naturalProgress && _lastLenMs >= ResumeRules.MinMediaMs
                 && _lastTimeMs >= ResumeRules.CompletionMs(_lastLenMs, Pb.CompletionPercent)) Checkpoint(CheckpointReason.Periodic);
             else if (now - _lastPointTick > ResumeRules.PeriodicCheckpointMs) { _lastPointTick = now; Checkpoint(CheckpointReason.Periodic); }
         }
@@ -562,6 +563,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (i < 0 || i >= Playlist.Count) return;
         SavePosition(CheckpointReason.MediaChange);                        // where the previous file was left
+        DropLoop();                                                        // loop points belong to one playback only
         var item = Playlist[i];
         if (item.IsNetwork) { BeginStream(i, item); return; }
         if (!File.Exists(item.Path)) { Status = "File not found: " + item.Name; return; }
@@ -635,6 +637,7 @@ public partial class MainViewModel : ObservableObject
         _stream.Progress(_player.Time, _player.Length);
         if (!_stream.CheckTimeout(now)) return;
         _sourceGen++;
+        DropLoop();
         _player.Stop();
         Status = "Connection timed out: " + StreamName;
         PlayingStreamUrl = null;
@@ -642,6 +645,7 @@ public partial class MainViewModel : ObservableObject
 
     private void OnStreamFailed()
     {
+        DropLoop();
         _stream.OnFailed();
         PlayingStreamUrl = null;
         Status = "Connection failed: " + StreamName + " (check the address, network, sign-in and format)";
@@ -692,6 +696,7 @@ public partial class MainViewModel : ObservableObject
     }
     [RelayCommand] private void Stop()
     {
+        DropLoop();
         if (StreamLoaded)
         {
             _sourceGen++; _stream.Stop(); PlayingStreamUrl = null; _pendingSeekMs = null;
