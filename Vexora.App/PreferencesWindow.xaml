@@ -201,6 +201,9 @@
         <app:SettingRow Title="Saved resume positions" Description="Forget every saved position. Your media files, bookmarks, history and playlists are not touched.">
          <Button Style="{StaticResource PillButton}" Margin="0" Content="Clear all..." Click="ClearResumeClick"/>
         </app:SettingRow>
+        <app:SettingRow Title="Click video to play / pause" Description="A single click on the picture pauses or resumes. Double-click still toggles full screen.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ClickToPause}"/>
+        </app:SettingRow>
         <app:SettingRow Title="Timeline preview" Description="Show a small picture of the video when you point at the timeline.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding SeekPreview}"/>
         </app:SettingRow>
@@ -330,7 +333,7 @@
         <ItemsControl.ItemTemplate><DataTemplate>
          <Border Padding="16,8" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
           <Grid>
-           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/><ColumnDefinition Width="150"/><ColumnDefinition Width="64"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
+           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/><ColumnDefinition Width="150"/><ColumnDefinition Width="64"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
            <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
            <TextBlock Grid.Column="1" Text="{Binding Group}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
            <Button Grid.Column="2" Style="{StaticResource PillButton}" Margin="0" Content="{Binding ButtonText}" Click="ShortcutClick" ToolTip="Click, then press a key combination" Focusable="True" Width="138" HorizontalAlignment="Left"/>
