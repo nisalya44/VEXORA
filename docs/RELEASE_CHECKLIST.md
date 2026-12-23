@@ -6,14 +6,14 @@ Not reviewed in depth: playback, recording, conversion internals, memory behavio
 
 Fixed: error log in the install folder; windowless process after a startup failure.
 
-## Test report (preparation sandbox, Linux)
+## Test report
 | Check | Result |
 |---|---|
 | Proxy unit tests | 13/13 pass |
 | Durable Object tests | 9/9 pass |
 | Vexora.Core Release build | pass, 0 warnings |
-| Full solution build, .NET tests | NOT RUN (NuGet unreachable) |
-| Publish, ZIP, installer, scripts, workflows | NOT RUN |
+| Release build and .NET tests (owner PC, Windows) | 673/673 pass, 25 analyzer warnings in tests |
+| Publish, ZIP, installer (owner PC) | built; rebuild after trimming LibVLC to x64 |
 | Manual tests | NOT RUN |
 
 `npm audit` reports 2 moderate advisories in dev-only test tooling (vitest < 4.1.11). Nothing from it ships.
