@@ -767,6 +767,12 @@ public partial class MainWindow : Window
         if (new ArtworkBatchWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowBatchChapters(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (new ChapterBatchWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private void ShowArtwork(object s, RoutedEventArgs e)
     {
         var current = _vm.PlayingPath ?? _vm.Selected?.Path;

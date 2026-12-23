@@ -117,6 +117,18 @@ It saves a new `name_chapters` copy by stream copy and checks streams, tags, cov
 - **Import / Export** use FFmetadata text files.
 - **Jump to start** seeks only when the edited file is already loaded in the player.
 
+## Batch chapter manager (Phase 6F)
+**Media > Batch Edit Chapters...** changes the chapters of several local audio and video files at once. It needs FFmpeg.
+Each changed file becomes its own queue job that saves a new `name_chapters` copy by stream copy and verifies it with FFprobe. Originals are never modified.
+
+- **All files:** keep the original chapters, replace them with one imported FFmetadata template, or remove all.
+- **Selected file:** follow the batch, keep, use the shared template, remove all, edit individually, or import its own FFmetadata file. Changing a list affects that file only.
+- A template is checked against each file's own length and format. It is never shortened, stretched or shifted to fit.
+- MP4, M4V, M4A, M4B and MOV need the last chapter to end with the media, so one template fits only files whose durations match it (within 100 ms).
+- Files that are unchanged are skipped. A file that cannot be saved shows why and does not stop the others.
+- The supported formats and limits are those of the chapter editor above.
+- Unapplied edits and the file list are not saved when the window closes; queued jobs are.
+
 ## Metadata editor (Phase 6A)
 **Media > Edit Metadata...** edits title, artist, album, album artist, genre, year/date, track number and comment of one local file. It needs FFmpeg.
 It always saves a new `name_tagged` copy by stream copy and checks it with FFprobe. Streams, chapters, attachments and cover art are kept, or the save fails.

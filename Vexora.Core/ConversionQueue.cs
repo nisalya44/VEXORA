@@ -390,25 +390,65 @@ public sealed class ConversionQueueService
     /// <summary>Queues a chapter edit that writes a new "_chapters" copy.</summary>
     public (ConversionJob? Job, string? Error) AddChapters(string source, SourceProbe probe, IReadOnlyList<MediaChapter> wanted, string folder)
     {
+        (ConversionJob? Job, string? Error) result;
+        lock (_gate)
+        {
+            result = QueueChapters(source, probe, wanted, folder);
+            if (result.Job != null) Save();
+        }
+        if (result.Job != null) Changed?.Invoke();
+        return result;
+    }
+
+    /// <summary>
+    /// Queues one independent chapter job per changed file, saving once. Unchanged files are left out;
+    /// a file that cannot be queued is reported and does not stop the others.
+    /// </summary>
+    public (IReadOnlyList<ConversionJob> Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddChapterBatch(
+        IEnumerable<ChapterBatchItem> items, ChapterBatchOperation common, IReadOnlyList<MediaChapter>? shared, string folder)
+    {
+        var added = new List<ConversionJob>();
+        var rejected = new List<(string, string)>();
+        lock (_gate)
+        {
+            foreach (var item in items)
+            {
+                try
+                {
+                    var plan = item.Plan(common, shared);
+                    if (plan.Problem != null) { rejected.Add((item.Source, plan.Problem)); continue; }
+                    if (plan.Wanted == null) continue;
+                    var (job, error) = QueueChapters(item.Source, item.Probe!, plan.Wanted, folder);
+                    if (job != null) added.Add(job);
+                    else rejected.Add((item.Source, error!));
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+                {
+                    rejected.Add((item.Source, "The path is not valid: " + ex.Message));
+                }
+            }
+            if (added.Count > 0) Save();
+        }
+        if (added.Count > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    // Caller holds _gate and saves.
+    private (ConversionJob? Job, string? Error) QueueChapters(string source, SourceProbe probe, IReadOnlyList<MediaChapter> wanted, string folder)
+    {
         if (ChapterEditRules.FormatFor(source) is not { } format) return (null, "Chapters cannot be edited in this file type.");
         var settings = new RemuxSettings { Streams = MetadataRules.Streams(format, probe).Select(RemuxStreamPick.From).ToArray(),
             Chapters = new(probe.Chapters.ToArray(), ChapterEditRules.Named(wanted)) };
         if (ChapterEditRules.Plan(format, settings, probe).Error is { } why) return (null, why);
         if (!File.Exists(source)) return (null, "The source file was not found.");
         if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
-        ConversionJob job;
-        lock (_gate)
-        {
-            if (_jobs.Any(j => Active(j) && j.Remux?.Chapters is { } old && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
-                    && old.Wanted.SequenceEqual(settings.Chapters.Wanted)
-                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
-                return (null, "That change is already in the queue.");
-            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_chapters", format.Extension),
-                PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
-            _jobs.Add(job);
-            Save();
-        }
-        Changed?.Invoke();
+        if (_jobs.Any(j => Active(j) && j.Remux?.Chapters is { } old && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                && old.Wanted.SequenceEqual(settings.Chapters.Wanted)
+                && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+            return (null, "That change is already in the queue.");
+        var job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_chapters", format.Extension),
+            PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+        _jobs.Add(job);
         return (job, null);
     }
 
