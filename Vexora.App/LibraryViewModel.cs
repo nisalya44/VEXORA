@@ -83,6 +83,10 @@ public partial class LibraryViewModel : ObservableObject
 
     /// <summary>Raised on the UI thread just before / after the lists are replaced, so the window can keep scroll position and selection.</summary>
     public event Action? ViewUpdating, ViewUpdated;
+    /// <summary>Every library file, raised whenever the rows are rebuilt (scans, user edits, newly read details, history).</summary>
+    public event Action<IReadOnlyList<LibraryRow>>? RowsPublished;
+    /// <summary>True when something outside the Library tab depends on the play history.</summary>
+    public Func<bool> HistoryMatters { get; set; } = () => false;
 
     public LibraryViewModel(ILibraryStore store, IMediaScanner scanner, SettingsService settings, Func<MediaInspectionService> inspection)
     {
@@ -288,6 +292,7 @@ public partial class LibraryViewModel : ObservableObject
         }
         finally { _applyDepth--; }
         ViewUpdated?.Invoke();
+        RowsPublished?.Invoke(rows);
         if (formatReset) RequestRefresh();                       // the chosen format no longer exists: show everything again
     }
 
@@ -410,7 +415,7 @@ public partial class LibraryViewModel : ObservableObject
         while (Recent.Count > 100) Recent.RemoveAt(Recent.Count - 1);
         SaveRecent();
         // The list is rebuilt only when the play time can change what is shown, so playing a file never makes the list jump.
-        if (Filter == (int)LibraryScope.RecentlyPlayed || Sort == (int)LibrarySort.LastPlayed) RequestRefresh(400);
+        if (Filter == (int)LibraryScope.RecentlyPlayed || Sort == (int)LibrarySort.LastPlayed || HistoryMatters()) RequestRefresh(400);
     }
 
     public void RemoveRecent(RecentEntry e) { Recent.Remove(e); SaveRecent(); AfterRecentChanged(); }

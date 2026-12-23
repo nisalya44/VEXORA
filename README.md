@@ -302,3 +302,20 @@ VEXORA watches the folders you added to the library and updates it when media is
 - An unavailable folder is reported, its files are kept as Missing, and VEXORA checks every 30 seconds whether it is back.
 - A renamed or moved file is a new library entry: favorites, tags and titles stay with the old path, as with Refresh.
 - Network shares and some drives may not report every change. Use Refresh there. A watched removable drive may need VEXORA closed (or monitoring off) before Windows can eject it.
+
+## Smart Playlists (Phase 7K)
+
+A Smart Playlist stores rules, not files. Its members are worked out from your library.
+
+- In the Playlist tab, choose **New Smart**, name it, add rules, pick **Match ALL** or **Match ANY** and a sort order.
+- Pick one in the Smart Playlists box to see its files. The **...** menu has Play All, Add to Queue, Edit Rules, Rename, Duplicate and Delete.
+- Rules: media type, file format, favorite, tag, title or file name, folder or path, date added, last played, length, artist, album, file state (present or missing).
+- Membership updates after scans, folder monitoring, favorite, tag and title changes, removing files, play history changes and newly read file details.
+- While one is showing, the files already listed keep their order and new matches are added at the end. The playing file stays until the list is next refreshed after you move on. Play All, or choosing it again after leaving, sorts it afresh.
+- Manual playlists are never changed by it. Choose a playlist or **Back to ...** to return. Adding or opening a file that is not in the list returns to your playlist first.
+- Definitions are saved in `%LocalAppData%\VEXORA\smart-playlists.json` when you save them.
+
+Limitations:
+- Length, artist and album are only known for files whose details VEXORA has already read (select a file in Library). Smart Playlists never scan for them.
+- "Last played" uses Recent History (up to 100 entries). Clearing it, or turning off saving recent items, changes what "not in history" matches.
+- The Smart Playlist on screen is not restored after a restart; your last manual playlist is.
