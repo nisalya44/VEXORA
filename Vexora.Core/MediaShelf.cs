@@ -5,6 +5,7 @@ public class TitleRecord
 {
     public ParsedTitle? Correction { get; set; }
     public bool Watched { get; set; }
+    public DateTime? WatchedAt { get; set; }
 }
 
 public record SeriesShelf(string Name, IReadOnlyList<ParsedTitle> Episodes)

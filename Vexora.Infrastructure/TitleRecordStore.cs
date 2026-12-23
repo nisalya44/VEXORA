@@ -27,6 +27,7 @@ public class TitleRecordStore(string file)
         if (!records.TryGetValue(path, out var record)) records[path] = record = new();
         if (record.Watched) return;
         record.Watched = true;
+        record.WatchedAt = DateTime.UtcNow;
         Save(records);
     }
 

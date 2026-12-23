@@ -23,6 +23,7 @@ public sealed class SmartEntry : ObservableObject
 public partial class SmartPlaylistManager : ObservableObject
 {
     private readonly SmartPlaylistStore _store;
+    private readonly string _dataDirectory;
     private readonly PlaylistManager _playlists;
     private readonly MainViewModel _vm;
     private IReadOnlyList<LibraryRow>? _rows;
@@ -35,7 +36,7 @@ public partial class SmartPlaylistManager : ObservableObject
 
     public SmartPlaylistManager(string dataDirectory, PlaylistManager playlists, MainViewModel vm)
     {
-        _store = new SmartPlaylistStore(dataDirectory); _playlists = playlists; _vm = vm;
+        _dataDirectory = dataDirectory; _store = new SmartPlaylistStore(dataDirectory); _playlists = playlists; _vm = vm;
         playlists.SmartLeft += () => Selected = null;
         _clock.Tick += (_, _) => Recalculate();
         _clock.Start();
@@ -50,7 +51,15 @@ public partial class SmartPlaylistManager : ObservableObject
     /// <summary>True when a rule or the sort order depends on the play history.</summary>
     public bool UsesHistory => Items.Any(e => e.Data.Sort == LibrarySort.LastPlayed || e.Data.Conditions.Any(c => c.Field == SmartField.LastPlayed));
 
-    public void Update(IReadOnlyList<LibraryRow> rows) { _rows = rows; Recalculate(); }
+    public void Update(IReadOnlyList<LibraryRow> rows) { _rows = rows; TitlesChanged(); }
+
+    /// <summary>Re-reads watched state and corrections, then works the playlists out again.</summary>
+    public void TitlesChanged()
+    {
+        var records = new TitleRecordStore(System.IO.Path.Combine(_dataDirectory, "titles.json")).Load();
+        foreach (var row in Rows) row.Titles = records.GetValueOrDefault(row.Path);
+        Recalculate();
+    }
 
     private int _generation;
 

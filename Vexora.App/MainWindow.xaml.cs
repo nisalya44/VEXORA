@@ -65,7 +65,7 @@ public partial class MainWindow : Window
         _dataDirectory = store.DataDirectory;
         _vm.Completed += path =>
         {
-            try { new Vexora.Infrastructure.TitleRecordStore(System.IO.Path.Combine(_dataDirectory, "titles.json")).MarkWatched(path); _moviesTv?.Refresh(); }
+            try { new Vexora.Infrastructure.TitleRecordStore(System.IO.Path.Combine(_dataDirectory, "titles.json")).MarkWatched(path); _moviesTv?.Refresh(); _mgr.Smart?.TitlesChanged(); }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _vm.Status = "Could not save watched state"; }
         };
         var smart = new SmartPlaylistManager(store.DataDirectory, _mgr, _vm);
@@ -299,6 +299,7 @@ public partial class MainWindow : Window
         _lib.RowsPublished += changed;
         _moviesTv.ShowDialog();
         _lib.RowsPublished -= changed;
+        smart.TitlesChanged();
         _moviesTv = null;
     }
     private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }

@@ -322,4 +322,4 @@ Limitations:
 
 ## Movie & TV recognition (Phase 7L, core only)
 
-Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. Smart Playlist conditions, embedded artwork and online lookup are not implemented.
+Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.

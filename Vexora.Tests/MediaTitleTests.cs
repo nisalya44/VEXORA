@@ -71,3 +71,18 @@ public class TitleCorrectionTests
         Assert.Equal(2014, TitleCorrection.Create("a.mkv", TitleKind.Movie, "Film", "2014", "", "", "")!.Year);
     }
 }
+
+public class TitleRuleTests
+{
+    [Fact]
+    public void Smart_rules_see_type_series_and_watched()
+    {
+        var row = new LibraryRow(new LibraryItemRecord { Path = "Show S01E02.mkv", Name = "Show S01E02.mkv", IsVideo = true });
+        bool Match(SmartField f, string v) => SmartRules.Matches(row, new SmartCondition(f, SmartOperator.Is, v), DateTime.UtcNow);
+        Assert.True(Match(SmartField.VideoType, "TV episode"));
+        Assert.True(Match(SmartField.Series, "show"));
+        Assert.True(Match(SmartField.Watched, "No"));
+        row.Titles = new TitleRecord { Watched = true };
+        Assert.True(Match(SmartField.Watched, "Yes"));
+    }
+}

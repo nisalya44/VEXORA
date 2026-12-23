@@ -42,7 +42,7 @@ public sealed class MoviesTvWindow : Window
         SetResourceReference(BackgroundProperty, "Bg"); SetResourceReference(ForegroundProperty, "Text");
         _list.SetResourceReference(ForegroundProperty, "Text");
 
-        foreach (var v in new[] { "Movies", "TV Shows", "Unmatched" }) _view.Items.Add(v);
+        foreach (var v in new[] { "Movies", "TV Shows", "Unmatched", "Recently watched" }) _view.Items.Add(v);
         _view.SelectedIndex = 0;
         var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         top.Children.Add(_view); top.Children.Add(_series); top.Children.Add(_season); top.Children.Add(_search);
@@ -161,6 +161,9 @@ public sealed class MoviesTvWindow : Window
                 .Where(e => _season.SelectedIndex <= 0 || SeasonName(e.Season) == (string)_season.SelectedItem)
             : _titles.Where(t => t.Kind == (_view.SelectedIndex == 0 ? TitleKind.Movie : TitleKind.Unmatched))
                 .OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase);
+        if (_view.SelectedIndex == 3)
+            items = _titles.Where(t => Watched(t.Path) && _records[t.Path].WatchedAt is not null)
+                .OrderByDescending(t => _records[t.Path].WatchedAt).Take(50);
         var entries = items.Select(t =>
         {
             var file = Path.GetFileName(t.Path);
@@ -168,7 +171,7 @@ public sealed class MoviesTvWindow : Window
             {
                 TitleKind.Episode => $"S{t.Season:00}E{string.Join("-E", (t.Episodes ?? []).Select(n => n.ToString("00")))}  {t.EpisodeTitle}",
                 TitleKind.Movie => t.Year is { } y ? $"{t.Title} ({y})" : t.Title,
-                _ => file,
+                _ => t.Title.Length > 0 ? t.Title : file,
             };
             if (Row(t.Path) is { Favorite: true }) name = "★ " + name;
             if (!Watched(t.Path) && _progress(t.Path) is > 0 and var p) name += $"  ({p:P0})";
@@ -199,7 +202,7 @@ public sealed class MoviesTvWindow : Window
 
     private void ToggleWatched()
     {
-        if (Selected is { } t) Change(t.Path, r => r.Watched = !r.Watched);
+        if (Selected is { } t) Change(t.Path, r => { r.Watched = !r.Watched; r.WatchedAt = r.Watched ? DateTime.UtcNow : null; });
     }
 
     private void Change(string path, Action<TitleRecord> change)
