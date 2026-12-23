@@ -1,0 +1,23 @@
+<UserControl x:Class="Vexora.App.MiniControls" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:app="clr-namespace:Vexora.App" VerticalAlignment="Bottom">
+ <Border Background="{DynamicResource Surface}" Opacity="0.93" Padding="6,0,6,4" MouseLeftButtonDown="Swallow">
+  <StackPanel>
+   <app:TimelineBar x:Name="Seek" Fraction="{Binding TimelinePosition, Mode=OneWay}" DurationMs="{Binding DurationMs, Mode=OneWay}" CanSeek="{Binding CanSeek, Mode=OneWay}" LoopStartMs="{Binding LoopStartMs, Mode=OneWay}" LoopEndMs="{Binding LoopEndMs, Mode=OneWay}"/>
+   <DockPanel>
+    <TextBlock DockPanel.Dock="Left" Text="{Binding Clock, Mode=OneWay}" MouseLeftButtonUp="ToggleClock" Cursor="Hand" ToolTip="Total time / time left" Foreground="{DynamicResource Text}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"/>
+    <Slider DockPanel.Dock="Right" Width="90" Maximum="400" Value="{Binding Volume}" SmallChange="5" LargeChange="10" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="{Binding Volume, StringFormat=Volume {0}%}" AutomationProperties.Name="Volume"/>
+    <Button x:Name="MuteButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="28" Command="{Binding MuteCommand}" ToolTip="Mute / unmute" AutomationProperties.Name="Mute or unmute"><TextBlock x:Name="MuteIcon" FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE767;"/></Button>
+    <TextBlock/>
+   </DockPanel>
+   <WrapPanel HorizontalAlignment="Center">
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Command="{Binding PreviousCommand}" ToolTip="Previous" AutomationProperties.Name="Previous"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPrev}"/></Button>
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Command="{Binding PlayPauseCommand}" ToolTip="Play / Pause" AutomationProperties.Name="Play or pause"><Path x:Name="PlayIcon" Style="{StaticResource Ico}" Data="{StaticResource IcoPlay}"/></Button>
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Command="{Binding NextCommand}" ToolTip="Next" AutomationProperties.Name="Next"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoNext}"/></Button>
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Command="{Binding StopCommand}" ToolTip="Stop" AutomationProperties.Name="Stop"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoStop}"/></Button>
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off" AutomationProperties.Name="Subtitles"><TextBlock Text="CC" FontWeight="Bold" FontSize="11"/></Button>
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Click="Fullscreen" ToolTip="Fullscreen (returns to VEXORA)" AutomationProperties.Name="Fullscreen"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>
+    <Button Style="{StaticResource IconButton}" Focusable="True" Width="34" Height="28" Click="Return" ToolTip="Return to main player" AutomationProperties.Name="Return to main player"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE944;"/></Button>
+   </WrapPanel>
+  </StackPanel>
+ </Border>
+</UserControl>

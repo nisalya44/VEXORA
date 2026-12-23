@@ -80,6 +80,9 @@ public sealed class PlaybackSettings
     public int ControlsHideSeconds { get; set; } = ControlBarRules.DefaultSeconds;
     /// <summary>Show a small picture above the timeline while pointing at it.</summary>
     public bool SeekPreview { get; set; } = true;
+    /// <summary>Phase 7I. The floating mini player stays above other windows.</summary>
+    public bool MiniPlayerTopmost { get; set; } = true;
+    public int MiniPlayerHideSeconds { get; set; } = MiniPlayerRules.DefaultHideSeconds;
     /// <summary>A single click on the video plays or pauses it.</summary>
     public bool ClickToPause { get; set; } = true;
     /// <summary>The time label shows "-time left" instead of the total length.</summary>
@@ -112,6 +115,7 @@ public sealed class PlaybackSettings
         Engine = (Engine ?? new()).Sanitize();
         DefaultVolume = VolumeBoost.Clamp(DefaultVolume);
         ControlsHideSeconds = ControlBarRules.Clean(ControlsHideSeconds);
+        MiniPlayerHideSeconds = MiniPlayerRules.CleanHideSeconds(MiniPlayerHideSeconds);
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;
         DefaultSpeed = SpeedChoices.OrderBy(s => Math.Abs(s - DefaultSpeed)).First();
         if (!Enum.IsDefined(VisualizerStyle)) VisualizerStyle = VisualizerStyle.Bars;
@@ -257,6 +261,8 @@ public static class ShortcutActions
         new("LoopSetA", "A-B repeat: set A", "Playback", "Shift+OemOpenBrackets"),
         new("LoopSetB", "A-B repeat: set B", "Playback", "Shift+OemCloseBrackets"),
         new("LoopClear", "A-B repeat: clear", "Playback", "Shift+L"),
+        // Phase 7I.
+        new("MiniPlayer", "Floating mini player", "Video", "Ctrl+M"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);
@@ -396,6 +402,7 @@ public sealed class SessionState
     public bool ExtraLoud { get; set; }
     public WindowBounds? Window { get; set; }
     public WindowBounds? PreferencesWindow { get; set; }
+    public WindowBounds? MiniPlayerWindow { get; set; }
     public List<ResumePoint> ResumePoints { get; set; } = new();
 
     /// <summary>Phase 3B. Bookmarks are application data, not preferences: "reset preferences" and backup import never touch this list.</summary>
@@ -568,6 +575,7 @@ public sealed class SessionState
         if (Volume is int v) Volume = VolumeBoost.Clamp(v);
         if (Window != null && !Window.IsValid()) Window = null;
         if (PreferencesWindow != null && !PreferencesWindow.IsValid()) PreferencesWindow = null;
+        if (MiniPlayerWindow != null && !MiniPlayerWindow.IsValid()) MiniPlayerWindow = null;
         if (string.IsNullOrWhiteSpace(LastMediaPath)) LastMediaPath = null;
         SanitizeResume();
         SanitizeBookmarks();
