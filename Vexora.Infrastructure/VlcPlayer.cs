@@ -54,6 +54,8 @@ public sealed class VlcPlayer : IPlayer
 
     /// <summary>Phase 7D: the silent analysis player behind the visualizer, on this player's LibVLC instance.</summary>
     public VlcAudioTap CreateAudioTap() => new(_vlc);
+    /// <summary>The silent frame grabber behind the timeline preview.</summary>
+    public VlcFramePreview CreateFramePreview() => new(_vlc);
 
     public bool IsPlaying => Native.IsPlaying;
     public long Time => Math.Max(0, Native.Time);

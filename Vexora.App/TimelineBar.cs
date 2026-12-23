@@ -47,7 +47,30 @@ public sealed class TimelineBar : FrameworkElement
 
     private bool _drag;
     private double _dragFraction;
-    private double _hoverX = -1;
+    private double _hoverX = -1, _tipX;
+    private readonly Image _tipImage = new() { Stretch = Stretch.Uniform };
+    private readonly Border _tipFrame = new() { Background = Brushes.Black, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+
+    /// <summary>Raised while the time tooltip is up, with the time under the pointer.</summary>
+    public event Action<long>? PreviewWanted;
+    /// <summary>Raised when the tooltip closes.</summary>
+    public event Action? PreviewClosed;
+
+    /// <summary>Puts the picture (or a black box until it arrives) above the time.</summary>
+    public void ShowPreview(ImageSource? picture)
+    {
+        _tipImage.Source = picture;
+        _tipFrame.Width = picture?.Width ?? 200;
+        _tipFrame.Height = picture?.Height ?? 112;
+        _tipFrame.Visibility = Visibility.Visible;
+        if (_tip.IsOpen) Place();
+    }
+
+    public void HidePreview()
+    {
+        _tipFrame.Visibility = Visibility.Collapsed;
+        if (_tip.IsOpen) Place();
+    }
     private readonly Popup _tip = new() { Placement = PlacementMode.Relative, AllowsTransparency = true, StaysOpen = true, IsHitTestVisible = false };
     private readonly Border _tipBox = new() { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Padding = new Thickness(8, 4, 8, 5) };
     private readonly TextBlock _tipTime = new() { FontFamily = new FontFamily("Consolas"), FontWeight = FontWeights.SemiBold, FontSize = 13 };
@@ -59,7 +82,8 @@ public sealed class TimelineBar : FrameworkElement
         SnapsToDevicePixels = true;
         Focusable = false;                                  // keyboard shortcuts stay with the window
         var stack = new StackPanel();
-        stack.Children.Add(_tipTime); stack.Children.Add(_tipExtra);
+        _tipFrame.Child = _tipImage;
+        stack.Children.Add(_tipFrame); stack.Children.Add(_tipTime); stack.Children.Add(_tipExtra);
         _tipBox.Child = stack;
         _tip.Child = _tipBox;
         _tip.PlacementTarget = this;
@@ -224,12 +248,14 @@ public sealed class TimelineBar : FrameworkElement
     {
         long ms = (long)(fraction * DurationMs);
         Present(x, TimeFormat.Format(ms) + (DurationMs > 0 ? "  /  " + TimeFormat.Format(DurationMs) : ""), ChapterAt(ms));
+        if (CanSeek) PreviewWanted?.Invoke(ms); else HidePreview();
     }
 
     private void ShowMarkerTip(double x, List<TimelineMarker> near)
     {
         var first = near[0];
         string extra = string.Join("\n", near.Take(3).Select(m => m.Label)) + (near.Count > 3 ? $"\n+{near.Count - 3} more" : "");
+        HidePreview();
         Present(x, "Bookmark  " + TimeFormat.Format(first.TimeMs), extra);
     }
 
@@ -242,12 +268,23 @@ public sealed class TimelineBar : FrameworkElement
         _tipTime.Text = line1;
         _tipExtra.Text = line2;
         _tipExtra.Visibility = line2.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _tipBox.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var d = _tipBox.DesiredSize;
-        _tip.HorizontalOffset = Math.Clamp(x - d.Width / 2, 0, Math.Max(0, ActualWidth - d.Width));
-        _tip.VerticalOffset = -(d.Height + 6);
+        _tipX = x;
+        Place();
         if (!_tip.IsOpen) _tip.IsOpen = true;
     }
 
-    private void HideTip() { if (_tip.IsOpen) _tip.IsOpen = false; }
+    private void Place()
+    {
+        _tipBox.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var d = _tipBox.DesiredSize;
+        _tip.HorizontalOffset = Math.Clamp(_tipX - d.Width / 2, 0, Math.Max(0, ActualWidth - d.Width));
+        _tip.VerticalOffset = -(d.Height + 6);
+    }
+
+    private void HideTip()
+    {
+        if (!_tip.IsOpen) return;
+        _tip.IsOpen = false;
+        PreviewClosed?.Invoke();
+    }
 }
