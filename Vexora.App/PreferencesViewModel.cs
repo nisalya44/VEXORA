@@ -214,6 +214,7 @@ public partial class PreferencesViewModel : ObservableObject, IDisposable
     // ---- Library ----
     public bool IncludeSubfolders { get => L.IncludeSubfolders; set => Put(L.IncludeSubfolders, value, v => L.IncludeSubfolders = v, "Library"); }
     public bool AutoRescanAtStartup { get => L.AutoRescanAtStartup; set => Put(L.AutoRescanAtStartup, value, v => L.AutoRescanAtStartup = v, "Library"); }
+    public bool MonitorFolderChanges { get => L.MonitorFolderChanges; set => Put(L.MonitorFolderChanges, value, v => L.MonitorFolderChanges = v, "Library"); }
     public bool IncludeHiddenFiles { get => L.IncludeHiddenFiles; set => Put(L.IncludeHiddenFiles, value, v => L.IncludeHiddenFiles = v, "Library"); }
     public bool IncludeExtendedFormats { get => L.IncludeExtendedFormats; set => Put(L.IncludeExtendedFormats, value, v => L.IncludeExtendedFormats = v, "Library"); }
     public int DefaultFilter { get => L.DefaultFilter; set => Put(L.DefaultFilter, value, v => L.DefaultFilter = v, "Library"); }

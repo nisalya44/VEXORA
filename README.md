@@ -289,3 +289,16 @@ Drag the title or video to move it, resize from the edges, click to pause, doubl
 The pin button toggles Always on Top; right-click the title to choose how soon the controls hide. Closing the mini player returns to VEXORA without stopping.
 
 Limitations: dialogs open over the main window; crop or forced aspect settings can leave black bars in the mini player.
+
+## Automatic library folder monitoring (Phase 7J)
+
+VEXORA watches the folders you added to the library and updates it when media is added, changed, renamed, moved or deleted.
+
+- On by default. Turn it off in **Preferences > Library > Monitor library folders automatically**. Turning it on again rescans once to catch up.
+- It works only while VEXORA is open, and only watches your configured library folders.
+- With **Include subfolders** on, new subfolders are included automatically. With it off, changes inside subfolders are ignored.
+- Changes are grouped: the update starts about 2 seconds after the last change, and at least every 20 seconds during a long copy. Only one scan runs at a time.
+- **Refresh** still works, and **Rescan library folders at startup** is a separate setting. With that off, changes made while VEXORA was closed appear after the first change or a Refresh.
+- An unavailable folder is reported, its files are kept as Missing, and VEXORA checks every 30 seconds whether it is back.
+- A renamed or moved file is a new library entry: favorites, tags and titles stay with the old path, as with Refresh.
+- Network shares and some drives may not report every change. Use Refresh there. A watched removable drive may need VEXORA closed (or monitoring off) before Windows can eject it.

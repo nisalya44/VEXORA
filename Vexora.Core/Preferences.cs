@@ -136,6 +136,8 @@ public sealed class LibrarySettings
 
     public bool IncludeSubfolders { get; set; } = true;
     public bool AutoRescanAtStartup { get; set; } = true;
+    /// <summary>Phase 7J: watch the library folders while VEXORA is open. Old files without this value have it on.</summary>
+    public bool MonitorFolderChanges { get; set; } = true;
     public bool IncludeHiddenFiles { get; set; }
     public bool IncludeExtendedFormats { get; set; }
     public int DefaultFilter { get; set; }            // 0 all, 1 video, 2 audio

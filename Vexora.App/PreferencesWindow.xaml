@@ -261,8 +261,11 @@
         <app:SettingRow Title="Include subfolders" Description="Scan inside the subfolders of your library folders, and of folders you add to a playlist.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding IncludeSubfolders}"/>
         </app:SettingRow>
-        <app:SettingRow Title="Rescan library folders at startup" Description="Off: nothing is scanned until you press Refresh. This is the only automatic scan VEXORA ever does.">
+        <app:SettingRow Title="Rescan library folders at startup" Description="Off: nothing is scanned at startup. Use Refresh, or folder monitoring below for changes made while VEXORA is running.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding AutoRescanAtStartup}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Monitor library folders automatically" Description="Automatically detect new, modified, renamed and deleted media in your configured library folders while VEXORA is running. Only added library folders are monitored.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding MonitorFolderChanges}"/>
         </app:SettingRow>
         <app:SettingRow Title="Include hidden files" Description="Normally hidden files are skipped. System files are always skipped.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding IncludeHiddenFiles}"/>
@@ -288,7 +291,7 @@
        </StackPanel>
       </Border>
       <TextBlock Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="4,0,0,0"
-       Text="VEXORA only scans the folders you add to the library. It never scans whole drives, and changing a scan option does not start a scan: press Refresh in the Library tab."/>
+       Text="VEXORA only scans the folders you add to the library. It never scans whole drives, and changing a scan option does not start a scan by itself: press Refresh in the Library tab to apply it now."/>
      </StackPanel>
 
      <!-- ================= Playlist ================= -->

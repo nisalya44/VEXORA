@@ -39,7 +39,13 @@ public partial class LibraryViewModel : ObservableObject
 
     private List<LibraryItemRecord> _records = new();
     private IReadOnlyList<LibraryRow> _rows = Array.Empty<LibraryRow>();
-    private CancellationTokenSource? _scanCts, _refreshCts, _detailsCts, _saveCacheCts;
+    private CancellationTokenSource? _refreshCts, _detailsCts, _saveCacheCts;
+    private readonly ScanCoordinator _scans;
+    private readonly LibraryFolderMonitor _monitor = new();
+    private readonly System.Windows.Threading.Dispatcher _ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    private bool _monitoring, _changesWaiting, _closed;
+    private string? _notice;                       // the last result, kept until the user changes the view
+    private string _scanWarning = "", _monitorWarning = "";
     private int _savedCacheRevision;
     private int _applyDepth;
     private bool _everLoaded;
@@ -91,7 +97,65 @@ public partial class LibraryViewModel : ObservableObject
         ViewMode = l.ViewMode;
         _appliedFilter = Filter; _appliedSort = Sort;
         _lastScan = CurrentScanOptions;
+        _scans = new ScanCoordinator(ScanOnceAsync);
+        _monitoring = l.MonitorFolderChanges;
+        _monitor.Changed += () => OnUi(OnFoldersChanged);
+        _monitor.StatusChanged += s => OnUi(() => ShowMonitorStatus(s));
         settings.Changed += OnSettingsChanged;
+    }
+
+    // ------------------------------------------------------------------ folder monitoring
+
+    private void OnUi(Action action)
+    {
+        _ui.BeginInvoke(new Action(() => { if (!_closed) action(); }));
+    }
+
+    /// <summary>Makes the watchers match the settings and the folder list.</summary>
+    private Task SyncMonitorAsync() => _monitor.ConfigureAsync(_monitoring && _everLoaded ? Folders.ToList() : new List<string>(), CurrentScanOptions);
+
+    private void OnFoldersChanged()
+    {
+        if (!_monitoring || Folders.Count == 0) return;
+        _changesWaiting = true;
+        Info = "Changes detected - updating library...";
+        _ = _scans.RequestAsync();
+    }
+
+    private void ShowMonitorStatus(MonitorStatus s)
+    {
+        if (!_monitoring) return;
+        int n = s.Unavailable.Count;
+        _monitorWarning = n == 0 ? "" : (n == 1 ? "A monitored folder is unavailable: " : $"{n} monitored folders are unavailable: ") + string.Join(", ", s.Unavailable);
+        ShowWarnings();
+        if (s.Watching > 0 && !IsScanning) Info = _notice = $"Monitoring {s.Watching} library folder{(s.Watching == 1 ? "" : "s")}.";
+    }
+
+    private void ShowWarnings()
+    {
+        WarningText = string.Join("\n", new[] { _monitorWarning, _scanWarning }.Where(w => w.Length > 0));
+        HasWarning = WarningText.Length > 0;
+    }
+
+    private async Task ApplyMonitorSettingAsync(bool turnedOn, bool turnedOff)
+    {
+        if (turnedOff)
+        {
+            _monitor.CancelPending(); _scans.ClearPending(); _changesWaiting = false;
+            _monitorWarning = ""; ShowWarnings();
+            Info = _notice = "Folder monitoring is disabled.";
+        }
+        await SyncMonitorAsync();
+        if (turnedOn && _everLoaded && Folders.Count > 0) await _scans.RequestAsync();      // catch up once
+    }
+
+    /// <summary>Stops every watcher and any running scan. Called when the main window has closed.</summary>
+    public void Shutdown()
+    {
+        _closed = true;
+        _settings.Changed -= OnSettingsChanged;
+        _monitor.Dispose();
+        _scans.ClearPending(); _scans.Cancel();
     }
 
     private ScanOptions _lastScan = new();
@@ -106,6 +170,8 @@ public partial class LibraryViewModel : ObservableObject
         if (l.DefaultSort != _appliedSort) Sort = l.DefaultSort;
         _appliedFilter = l.DefaultFilter; _appliedSort = l.DefaultSort;
         if (l.ViewMode != ViewMode) ViewMode = l.ViewMode;
+        bool was = _monitoring; _monitoring = l.MonitorFolderChanges;
+        _ = ApplyMonitorSettingAsync(!was && _monitoring, was && !_monitoring);
         // Different scan rules only matter for the next scan. Nothing is scanned automatically; tell the user instead.
         if (!IsScanning && Folders.Count > 0 && CurrentScanOptions != _lastScan) Info = "Scan settings changed - press Refresh to apply them";
     }
@@ -118,8 +184,8 @@ public partial class LibraryViewModel : ObservableObject
     /// <summary>The user's choice for missing files (Preferences > Library): only "remove" hides them from the library; ask and status keep them visible with a Missing badge.</summary>
     private bool HideMissing => _settings.Current.Library.MissingFileBehavior == LibrarySettings.MissingRemove;
 
-    partial void OnSearchChanged(string value) => RequestRefresh(180);
-    partial void OnFilterChanged(int value) => RequestRefresh();
+    partial void OnSearchChanged(string value) { _notice = null; RequestRefresh(180); }
+    partial void OnFilterChanged(int value) { _notice = null; RequestRefresh(); }
     partial void OnSortChanged(int value) => RequestRefresh();
     partial void OnGroupingChanged(int value) => RequestRefresh();
     partial void OnSelectedFormatChanged(string value) { if (_applyDepth == 0) RequestRefresh(); }
@@ -143,6 +209,7 @@ public partial class LibraryViewModel : ObservableObject
         _records = known.Records; _removedKnown = known.Excluded;   // the last known library appears at once, before any scan
         _everLoaded = true;
         RequestRefresh();
+        await SyncMonitorAsync();                                   // watch first, so changes made during the startup scan are not lost
         // Folders are only scanned at startup if the user wants that (it is the only automatic scan, and it never touches anything but the configured folders).
         if (_settings.Current.Library.AutoRescanAtStartup) await RescanAsync();
         else Info = Folders.Count == 0 ? "Add a folder to build your library" : "Press Refresh to scan your library folders";
@@ -230,7 +297,8 @@ public partial class LibraryViewModel : ObservableObject
     {
         bool filtered = query.Search.Length > 0 || query.Scope != LibraryScope.All || query.Format != null;
         if (!IsScanning)
-            Info = Folders.Count == 0 && total == 0 ? "Add a folder to build your library"
+            Info = !filtered && _notice != null ? _notice
+                 : Folders.Count == 0 && total == 0 ? "Add a folder to build your library"
                  : total == 0 ? "No media found yet"
                  : filtered ? $"{shown:N0} of {total:N0} files" : $"{total:N0} files";
         if (total == 0 && IsScanning) StateText = "Scanning your folders...";
@@ -246,18 +314,21 @@ public partial class LibraryViewModel : ObservableObject
 
     // ------------------------------------------------------------------ scanning
 
+    /// <summary>Scans now. While a scan is already running this asks for one follow-up scan instead of starting a second one.</summary>
     [RelayCommand]
-    public async Task RescanAsync()
+    public Task RescanAsync() => _closed ? Task.CompletedTask : _scans.RequestAsync();
+
+    private async Task ScanOnceAsync(CancellationToken ct)
     {
-        if (IsScanning) return;                                  // never run two scans at once
-        IsScanning = true; HasWarning = false;
+        bool automatic = _changesWaiting; _changesWaiting = false;
+        _monitor.CancelPending();                                // everything seen so far is covered by this scan
+        IsScanning = true; _notice = null;
         _lastScan = CurrentScanOptions;
-        _scanCts = new CancellationTokenSource();
-        var ct = _scanCts.Token;
-        ScanText = "Scanning..."; Info = "Scanning...";
+        ScanText = "Scanning..."; Info = automatic ? "Updating library..." : "Scanning...";
         RequestRefresh();
         try
         {
+            var before = PresentPaths(_records);
             var progress = new Progress<ScanProgress>(p => ScanText = ScanLabel(p));
             var result = await _indexer.RescanAsync(Folders.ToList(), _lastScan, HideMissing, progress, ct);
             _records = result.Records; _removedKnown = result.Excluded;
@@ -265,14 +336,27 @@ public partial class LibraryViewModel : ObservableObject
             var warn = new List<string>();
             if (result.SkippedFolders.Count > 0) warn.Add($"{result.SkippedFolders.Count} folder{(result.SkippedFolders.Count == 1 ? "" : "s")} could not be read (missing, disconnected or no permission). Their files are shown as missing, nothing was removed.");
             if (result.Merge.Missing > 0 && result.SkippedFolders.Count == 0) warn.Add($"{result.Merge.Missing:N0} file{(result.Merge.Missing == 1 ? " is" : "s are")} no longer on disk. Open the Missing filter to review them.");
-            WarningText = string.Join("\n", warn); HasWarning = warn.Count > 0;
-            Info = $"Scan finished: {result.Merge.Visible:N0} files" + (result.Merge.Added > 0 ? $", {result.Merge.Added:N0} new" : "");
+            _scanWarning = string.Join("\n", warn); ShowWarnings();
+            before.ExceptWith(PresentPaths(_records));
+            var parts = new List<string>();
+            if (result.Merge.Added > 0) parts.Add($"{result.Merge.Added:N0} new");
+            if (result.Merge.Updated > 0) parts.Add($"{result.Merge.Updated:N0} changed");
+            if (before.Count > 0) parts.Add($"{before.Count:N0} no longer found");
+            Info = _notice = (automatic ? "Library updated" : $"Scan finished: {result.Merge.Visible:N0} files")
+                + (parts.Count > 0 ? (automatic ? ": " : ", ") + string.Join(", ", parts) : automatic ? ": no changes" : "");
         }
-        catch (OperationCanceledException) { Info = "Scan cancelled - showing the previous results"; }      // the stored library was not touched
-        catch (Exception ex) { Info = "Scan failed: " + ex.Message; WarningText = "The scan failed, so the previous results are still shown. " + ex.Message; HasWarning = true; }
-        finally { IsScanning = false; ScanText = ""; _scanCts?.Dispose(); _scanCts = null; }
+        catch (OperationCanceledException)                       // the stored library was not touched
+        {
+            Info = _notice = "Scan cancelled - showing the previous results";
+            if (_monitoring && (automatic || _changesWaiting)) _monitor.RequestLater(TimeSpan.FromSeconds(30));
+        }
+        catch (Exception ex) { Info = _notice = "Scan failed: " + ex.Message; _scanWarning = "The scan failed, so the previous results are still shown. " + ex.Message; ShowWarnings(); }
+        finally { IsScanning = false; ScanText = ""; }
         RequestRefresh();
     }
+
+    private static HashSet<string> PresentPaths(IEnumerable<LibraryItemRecord> records) =>
+        records.Where(r => r.State == LibraryItemState.Present).Select(r => r.Path).ToHashSet(LibraryRules.PathComparer);
 
     private static string ScanLabel(ScanProgress p)
     {
@@ -281,9 +365,9 @@ public partial class LibraryViewModel : ObservableObject
         return $"Scanning... {p.FilesFound:N0} files  -  {(name.Length > 0 ? name : p.CurrentFolder)}";
     }
 
-    [RelayCommand] private void CancelScan() => _scanCts?.Cancel();
+    [RelayCommand] private void CancelScan() => _scans.Cancel();
 
-    private async Task StopScanAsync() { _scanCts?.Cancel(); while (IsScanning) await Task.Delay(30); }
+    private Task StopScanAsync() => _scans.StopAsync();
 
     public async Task AddFolderAsync(string path)
     {
@@ -292,6 +376,7 @@ public partial class LibraryViewModel : ObservableObject
         await StopScanAsync();
         Folders.Add(path);
         await _store.SaveFoldersAsync(Folders);
+        await SyncMonitorAsync();
         await RescanAsync();
     }
 
@@ -301,6 +386,7 @@ public partial class LibraryViewModel : ObservableObject
         await StopScanAsync();
         Folders.Clear();
         await _store.SaveFoldersAsync(Folders);
+        await SyncMonitorAsync();
         await RescanAsync();
     }
 
@@ -309,6 +395,7 @@ public partial class LibraryViewModel : ObservableObject
         await StopScanAsync();
         Folders.Remove(path);
         await _store.SaveFoldersAsync(Folders);
+        await SyncMonitorAsync();
         await RescanAsync();
     }
 
@@ -371,7 +458,8 @@ public partial class LibraryViewModel : ObservableObject
     /// <summary>Called by the window whenever the selection of the active list changes.</summary>
     public void SetSelection(IReadOnlyList<LibraryRow> rows)
     {
-        if (_selection.Count == rows.Count && _selection.Zip(rows).All(p => p.First.Path == p.Second.Path)) return;
+        if (_selection.Count == rows.Count && _selection.Zip(rows).All(p => p.First.Path == p.Second.Path && p.First.Size == p.Second.Size
+                && p.First.ModifiedUtc == p.Second.ModifiedUtc && p.First.IsMissing == p.Second.IsMissing)) return;
         _selection = rows;
         _detailsCts?.Cancel();                                   // a stale read must never overwrite the details of the new selection
         if (rows.Count == 0) { DetailTitle = "Details"; DetailStatus = "Select a file to see its details"; DetailSections = Array.Empty<DetailSection>(); DetailLoading = false; return; }

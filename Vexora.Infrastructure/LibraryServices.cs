@@ -130,6 +130,15 @@ public sealed class MediaScanner : IMediaScanner
     private static readonly HashSet<string> ExtraAudio = new(StringComparer.OrdinalIgnoreCase)
         { ".mka", ".aiff", ".aif", ".ape", ".wv", ".mpc", ".ac3", ".dts" };
 
+    /// <summary>The one rule for which files belong in the library; the scanner and the folder monitor both use it.</summary>
+    public static bool IsMediaFile(string path, ScanOptions options) => IsMedia(Path.GetExtension(path), options, out _);
+
+    private static bool IsMedia(string extension, ScanOptions o, out bool video)
+    {
+        video = Video.Contains(extension) || (o.ExtendedFormats && ExtraVideo.Contains(extension));
+        return video || Audio.Contains(extension) || (o.ExtendedFormats && ExtraAudio.Contains(extension));
+    }
+
     public async Task<List<LibraryItem>> ScanAsync(IEnumerable<string> folders, IProgress<int>? progress, CancellationToken ct, ScanOptions? options = null)
     {
         var report = await ScanDetailedAsync(folders, progress == null ? null : new Progress<ScanProgress>(p => progress.Report(p.FilesFound)), ct, options).ConfigureAwait(false);
@@ -156,8 +165,7 @@ public sealed class MediaScanner : IMediaScanner
                     foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", opt))
                     {
                         ct.ThrowIfCancellationRequested();
-                        bool v = Video.Contains(f.Extension) || (o.ExtendedFormats && ExtraVideo.Contains(f.Extension));
-                        if (!v && !Audio.Contains(f.Extension) && !(o.ExtendedFormats && ExtraAudio.Contains(f.Extension))) continue;
+                        if (!IsMedia(f.Extension, o, out bool v)) continue;
                         if (!seen.Add(LibraryRules.Key(f.FullName))) continue;
                         DateTime? modified = f.LastWriteTimeUtc.Year < 1700 ? null : f.LastWriteTimeUtc;
                         list.Add(new LibraryItem(f.FullName, f.Name, v, f.Length, modified));
