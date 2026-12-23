@@ -1,4 +1,5 @@
 using System.IO;
+using Vexora.Core;
 using Vexora.Infrastructure;
 namespace Vexora.App;
 
@@ -9,8 +10,9 @@ public partial class App : System.Windows.Application
 
     public App() => DispatcherUnhandledException += (_, e) =>
     {
-        var text = e.Exception.ToString();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "vexora-error.log"), text);
+        var text = Redactor.Clean(e.Exception.ToString());        // addresses and keys never reach the log or the screen
+        try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "vexora-error.log"), text); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         System.Windows.MessageBox.Show(text, "VEXORA error");
         e.Handled = true;
     };

@@ -9,7 +9,5 @@
     <PackageReference Include="LibVLCSharp.WPF" Version="3.10.2" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <EmbeddedResource Include="opensubtitles.key" LogicalName="Vexora.OpenSubtitles.key" Condition="Exists('opensubtitles.key')" />
-    <EmbeddedResource Include="subdl.key" LogicalName="Vexora.SubDL.key" Condition="Exists('subdl.key')" />
   </ItemGroup>
 </Project>

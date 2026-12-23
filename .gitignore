@@ -8,3 +8,10 @@ publish/
 
 # app API key, never commit
 Vexora.App/*.key
+
+# secrets: never commit
+*.key
+*.env
+*.pfx
+subtitle-keys.dat*
+Vexora.App/*.txt

@@ -11,18 +11,7 @@ namespace Vexora.App;
 /// <summary>Language choice, online search, results and installation for the one video it was opened for.</summary>
 public sealed class SubtitleSearchWindow : Window
 {
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(40) };
-
-    /// <summary>The app's own provider keys, embedded at build time from files that git ignores. Null when built without them.</summary>
-    private static readonly string? OpenSubtitlesKey = ReadBuiltInKey("Vexora.OpenSubtitles.key");
-    private static readonly string? SubdlKey = ReadBuiltInKey("Vexora.SubDL.key");
-    private static string? ReadBuiltInKey(string resource)
-    {
-        using var stream = typeof(SubtitleSearchWindow).Assembly.GetManifestResourceStream(resource);
-        if (stream == null) return null;
-        var key = new StreamReader(stream).ReadToEnd().Trim();
-        return key.Length > 0 ? key : null;
-    }
+    private static readonly HttpClient Client = SubtitleHttp.CreateClient();
 
     private readonly string _video;
     private readonly IPlayer _player;
@@ -45,8 +34,8 @@ public sealed class SubtitleSearchWindow : Window
         _manager = new SubtitleProviderManager(new ISubtitleProvider[]
         {
             new PodnapisiProvider(Client),
-            new OpenSubtitlesProvider(Client, () => _keys.Get("OpenSubtitles") ?? OpenSubtitlesKey),
-            new SubdlProvider(Client, () => _keys.Get("SubDL") ?? SubdlKey),
+            new OpenSubtitlesProvider(Client, () => _keys.Get("OpenSubtitles")),
+            new SubdlProvider(Client, () => _keys.Get("SubDL")),
             new Addic7edProvider(Client)
         });
         Title = "Find subtitles - VEXORA"; Width = 780; Height = 580; MinWidth = 660; MinHeight = 420;

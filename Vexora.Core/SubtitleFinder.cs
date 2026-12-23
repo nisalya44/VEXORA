@@ -291,7 +291,8 @@ public static class SubtitleValidator
                 _ => throw new SubtitleException("The archive holds several subtitles and none is clearly yours. Choose another result.")
             };
         }
-        catch (InvalidDataException) { throw new SubtitleException("The archive is damaged."); }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException or ArgumentException)
+        { throw new SubtitleException("The archive is damaged."); }
     }
 }
 
@@ -300,6 +301,8 @@ public static class SubtitleInstaller
     /// <summary>Writes "Video.en.srt" (then "Video.en.2.srt", ...). Never overwrites anything and leaves no partial file behind.</summary>
     public static string Save(SubtitleFile file, string videoPath, string language, string? folder = null)
     {
+        // Checked again here, so nothing but a real subtitle (and never a media extension) can be written.
+        if (SubtitleValidator.Detect(file.Data) != file.Extension) throw new SubtitleException("The download is not a valid subtitle file.");
         folder ??= Path.GetDirectoryName(Path.GetFullPath(videoPath))!;
         var lang = Regex.IsMatch(language, "^[a-z]{2,3}$") ? language : "und";
         var stem = Path.GetFileNameWithoutExtension(videoPath);
