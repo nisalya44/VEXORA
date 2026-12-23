@@ -338,7 +338,7 @@ Open it with **Audio > Audio Mixer...**.
 Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.
 
 ## Online movie and TV details (Phase 7O, core)
-In Movies and TV Shows, select a title and choose **Search online**. You need your own TMDb API Read Access Token (themoviedb.org > Settings > API); it is stored encrypted with Windows DPAPI. Nothing is requested until you search. Matches and posters are cached locally and work offline.
+In Movies and TV Shows, select a title and choose **Search online**. No key is needed: requests go through the proxy in `tmdb-proxy/`, which holds the token. Maintainers deploy it with `npx wrangler deploy`, store the token with `npx wrangler secret put TMDB_TOKEN`, and set `TmdbClient.Proxy`. Nothing is requested until you search. Matches and posters are cached locally and work offline.
 
 Limits: no backdrops, season or episode details, or artwork refresh yet. A renamed movie file needs matching again. No TMDb logo yet.
 

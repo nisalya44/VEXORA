@@ -63,7 +63,6 @@ public sealed partial class MoviesTvWindow : Window
 
         Add("Search online", SearchOnline);
         Add("Clear online match", () => { if (Selected is { } t) { new OnlineMatchStore(_data).Set(Key(t), null); Show_(); } });
-        Add("Forget TMDb token", () => new SubtitleKeyStore(_data).Set("tmdb", null));
 
         var bottom = new StackPanel(); bottom.Children.Add(_note); bottom.Children.Add(buttons);
         var root = new DockPanel { Margin = new Thickness(20) };

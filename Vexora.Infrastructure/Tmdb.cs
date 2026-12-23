@@ -7,9 +7,12 @@ public sealed record OnlineMatch(int Id, bool Tv, string Title, string Date, str
 
 public sealed class TmdbException(string message) : Exception(message);
 
-/// <summary>TMDb lookups with the user's own Read Access Token. Fixed hosts, no redirects, bounded responses.</summary>
+/// <summary>TMDb lookups through VEXORA's proxy (empty token), which holds the key. Fixed hosts, no redirects, bounded responses.</summary>
 public sealed class TmdbClient
 {
+    /// <summary>Address of the deployed tmdb-proxy, ending in "/". Not a secret.</summary>
+    public const string Proxy = "";
+
     private readonly HttpClient _http;
     private readonly string _token;
 
@@ -61,15 +64,15 @@ public sealed class TmdbClient
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.themoviedb.org/3/" + path);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            using var request = new HttpRequestMessage(HttpMethod.Get, (_token.Length > 0 ? "https://api.themoviedb.org/3/" : Proxy) + path);
+            if (_token.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
             using var response = await _http.SendAsync(request, ct);
-            if ((int)response.StatusCode == 401) throw new TmdbException("TMDb rejected the token.");
+            if ((int)response.StatusCode == 401) throw new TmdbException("Online lookup is not authorised.");
             if ((int)response.StatusCode == 429) throw new TmdbException("TMDb is busy. Try again shortly.");
             if (!response.IsSuccessStatusCode) throw new TmdbException("TMDb request failed.");
             return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or FormatException
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or FormatException or UriFormatException or InvalidOperationException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)
         { throw new TmdbException("Could not reach TMDb."); }
     }

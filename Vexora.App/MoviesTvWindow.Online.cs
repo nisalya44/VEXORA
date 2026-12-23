@@ -16,17 +16,10 @@ public sealed partial class MoviesTvWindow
         if (Selected is not { } t) return;
         try
         {
-            var keys = new SubtitleKeyStore(_data);
-            var token = keys.Get("tmdb");
-            if (token is null)
-            {
-                var box = new PasswordBox();
-                if (!Ask("Paste your TMDb API Read Access Token (themoviedb.org > Settings > API)", box) || box.Password.Length == 0) return;
-                keys.Set("tmdb", token = box.Password.Trim());
-            }
+            if (TmdbClient.Proxy.Length == 0) { MessageBox.Show(this, "Online lookup is not set up in this build.", Title); return; }
             var query = new TextBox { Text = t.Title.Length > 0 ? t.Title : Path.GetFileNameWithoutExtension(t.Path) };
             if (!Ask("Search TMDb for", query)) return;
-            var client = new TmdbClient(token);
+            var client = new TmdbClient("");
             var tv = t.Kind == TitleKind.Episode;
             var found = await client.Search(query.Text, tv, tv ? null : t.Year);
             if (found.Count == 0) { MessageBox.Show(this, "No results.", Title); return; }
@@ -37,7 +30,7 @@ public sealed partial class MoviesTvWindow
             new OnlineMatchStore(_data).Set(Key(t), match);
             ShowOnline();
         }
-        catch (TmdbException ex) { MessageBox.Show(this, ex.Message + " To change the token, use Forget TMDb token.", Title); }
+        catch (TmdbException ex) { MessageBox.Show(this, ex.Message, Title); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         { MessageBox.Show(this, "Could not save the online details.", Title); }
     }
