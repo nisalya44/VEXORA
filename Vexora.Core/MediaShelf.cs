@@ -1,0 +1,37 @@
+namespace Vexora.Core;
+
+/// <summary>User decisions, stored apart from parsed facts so a rescan cannot erase them.</summary>
+public class TitleRecord
+{
+    public ParsedTitle? Correction { get; set; }
+    public bool Watched { get; set; }
+}
+
+public record SeriesShelf(string Name, IReadOnlyList<ParsedTitle> Episodes)
+{
+    public IEnumerable<IGrouping<int, ParsedTitle>> Seasons => Episodes.GroupBy(e => e.Season);
+}
+
+public static class MediaShelf
+{
+    public static ParsedTitle Resolve(string path, IReadOnlyDictionary<string, TitleRecord> records) =>
+        records.TryGetValue(path, out var r) && r.Correction is { } c
+            ? c with { Path = path } : MediaTitleParser.Parse(path);
+
+    public static IReadOnlyList<SeriesShelf> Series(IEnumerable<ParsedTitle> titles) =>
+        titles.Where(t => t.Kind == TitleKind.Episode)
+            .GroupBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new SeriesShelf(g.Key, g.OrderBy(e => e.Season)
+                .ThenBy(e => e.Episodes?.FirstOrDefault() ?? 0).ThenBy(e => e.Path).ToList()))
+            .ToList();
+
+    /// <summary>First unwatched regular episode. A watched edition counts for all its copies.</summary>
+    public static ParsedTitle? NextUnwatched(SeriesShelf series, IReadOnlyDictionary<string, TitleRecord> records)
+    {
+        var seen = series.Episodes.Where(e => records.TryGetValue(e.Path, out var r) && r.Watched)
+            .SelectMany(e => (e.Episodes ?? []).Select(n => (e.Season, n))).ToHashSet();
+        return series.Episodes.FirstOrDefault(e => e.Season > 0 &&
+            (e.Episodes ?? []).Any(n => !seen.Contains((e.Season, n))));
+    }
+}

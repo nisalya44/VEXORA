@@ -319,3 +319,7 @@ Limitations:
 - Length, artist and album are only known for files whose details VEXORA has already read (select a file in Library). Smart Playlists never scan for them.
 - "Last played" uses Recent History (up to 100 entries). Clearing it, or turning off saving recent items, changes what "not in history" matches.
 - The Smart Playlist on screen is not restored after a restart; your last manual playlist is.
+
+## Movie & TV recognition (Phase 7L, core only)
+
+Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. Not yet connected to the Library UI, playback or Smart Playlists.
