@@ -32,7 +32,7 @@ public partial class MainWindow : Window
     private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private ScreenshotManagerWindow? _shotWin; private readonly ThumbnailCache _thumbs = new(); private MediaInspectionService? _inspect;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
-    private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.ogg|All files|*.*";
+    private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.aac;*.opus;*.wma;*.ogg|All files|*.*";
 
     public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
@@ -66,6 +66,7 @@ public partial class MainWindow : Window
         _vm.SubtitleSearchRequested += FindSubtitles;
         RebuildShortcuts();
         StartShotButtonWatch();
+        StartVisualizer();
         ApplyScale();
         settings.Changed += OnSettingsChanged;
         Loaded += async (_, _) =>
@@ -122,6 +123,7 @@ public partial class MainWindow : Window
             _epg?.Recordings?.Dispose();
             _recorder?.Dispose();                 // before the shared LibVLC goes away
             _recordings?.Dispose();               // after the recorder, so the final file size is saved
+            StopVisualizer();                     // its player must go before the shared LibVLC
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };
     }

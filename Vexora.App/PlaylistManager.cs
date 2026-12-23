@@ -209,31 +209,47 @@ public partial class PlaylistManager : ObservableObject
     [RelayCommand] private void ToggleShuffle() => Shuffle = !Shuffle;
     [RelayCommand] private void CycleRepeat() => Repeat = (Repeat + 1) % 3;
 
-    /// <summary>Chooses the next track: queue first, then repeat-one, shuffle bag, or sequential order.</summary>
+    private readonly HashSet<string> _failed = new(MediaSource.Comparer);   // files LibVLC could not play; skipped until something plays again
+    public void MarkFailed(string path) => _failed.Add(path);
+    public void ClearFailed() => _failed.Clear();
+
+    private bool Usable(MediaItem m) => m.IsNetwork || (!_failed.Contains(m.Path) && File.Exists(m.Path));
+
+    /// <summary>Starts the current playlist from its first playable track. The queue and the shuffle/repeat settings stay as they are.</summary>
+    [RelayCommand] private void PlayAll()
+    {
+        _failed.Clear(); ClearBag();
+        var list = _vm.Playlist;
+        int first = PlaylistOrder.Next(list.Count, -1, false, i => Usable(list[i]));
+        if (first < 0) { _vm.Status = "Nothing playable in this playlist"; return; }
+        _vm.Start(first, resume: false);
+    }
+
+    /// <summary>Chooses the next track: queue first, then repeat-one, shuffle bag, or sequential order. Missing and failed files are skipped.</summary>
     public MediaItem? Pick(bool auto)
     {
         // "Autoplay next track" off: a finished track just ends. Repeat One still repeats, because the user asked for exactly that.
         if (auto && !_settings.Current.Playback.AutoplayNext && Repeat != 2) { _vm.Status = "Finished (autoplay is off in Preferences)"; return null; }
-        if (Queue.Count > 0) { var q = Queue[0]; Queue.RemoveAt(0); return q; }
+        while (Queue.Count > 0) { var q = Queue[0]; Queue.RemoveAt(0); if (Usable(q)) return q; }
         var list = _vm.Playlist;
         if (list.Count == 0) return null;
         int cur = _vm.Selected == null ? -1 : list.IndexOf(_vm.Selected);
-        if (auto && Repeat == 2 && cur >= 0) return list[cur];
+        if (auto && Repeat == 2 && cur >= 0 && Usable(list[cur])) return list[cur];
         if (Shuffle)
         {
-            var set = list.Select(m => m.Path).ToHashSet(MediaSource.Comparer);
+            var set = list.Where(Usable).Select(m => m.Path).ToHashSet(MediaSource.Comparer);
             _bag.RemoveAll(p => !set.Contains(p));
             if (_bag.Count == 0)
             {
                 if (_cycle && auto && Repeat == 0) { _cycle = false; return null; }
                 var now = _vm.Selected?.Path;
-                _bag = list.Select(m => m.Path).Where(p => list.Count == 1 || !MediaSource.Same(p, now)).ToList();
+                _bag = set.Where(p => set.Count == 1 || !MediaSource.Same(p, now)).ToList();
                 _cycle = true;
             }
+            if (_bag.Count == 0) return null;
             int k = Random.Shared.Next(_bag.Count); var pick = _bag[k]; _bag.RemoveAt(k); return list.First(m => MediaSource.Same(m.Path, pick));
         }
-        int next = cur + 1;
-        if (next >= list.Count) { if (Repeat == 0) return null; next = 0; }
-        return list[next];
+        int next = PlaylistOrder.Next(list.Count, cur, Repeat != 0, i => Usable(list[i]));
+        return next < 0 ? null : list[next];
     }
 }

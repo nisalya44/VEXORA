@@ -74,6 +74,18 @@ public partial class MainViewModel : ObservableObject
         if (next.IsNetwork) OpenStream(next.Path, next.Title); else PlayPath(next.Path, resume: false);
     }
 
+    /// <summary>A local file could not be played: skip it, once, so one bad file does not stall the playlist.</summary>
+    private void OnFileFailed()
+    {
+        var bad = Selected;
+        Status = "Can't play this file";
+        if (bad == null || !Pb.AutoplayNext || Manager is not PlaylistManager m) return;
+        m.MarkFailed(bad.Path);
+        _startTick = 0;                                   // the failure can arrive well inside the duplicate-event window
+        GoNext(true);
+        if (ReferenceEquals(Selected, bad)) Status = "Can't play this file";
+    }
+
     private int IndexOfPath(string path) => Playlist.ToList().FindIndex(m => MediaSource.Same(m.Path, path));
 
     /// <summary>Plays a file, adding it to the playlist first if needed. <paramref name="resume"/> allows the saved-position rules to apply (opening, not skipping).</summary>
@@ -137,7 +149,7 @@ public partial class MainViewModel : ObservableObject
         void OnUi(Action a) { int gen = _sourceGen; ui.BeginInvoke(() => { if (gen == _sourceGen) a(); }); }
         player.Ended += () => OnUi(() => { if (StreamLoaded) OnStreamEnded(); else { OnEnded(); GoNext(true); } });
         player.ReadyChanged += () => ui.BeginInvoke(() => ProcessPendingResume());
-        player.Failed += () => OnUi(() => { if (StreamLoaded) OnStreamFailed(); else Status = "Can't play this file"; });
+        player.Failed += () => OnUi(() => { if (StreamLoaded) OnStreamFailed(); else OnFileFailed(); });
         player.MediaStarted += () => OnUi(() => ChangeStream(_stream.OnPlaying));
         player.PausedChanged += () => OnUi(() => ChangeStream(_stream.OnPaused));
         player.BufferingChanged += p => OnUi(() => ChangeStream(() => _stream.OnBuffering(p)));
@@ -285,6 +297,7 @@ public partial class MainViewModel : ObservableObject
         if (_playingPath != null && _player.IsPlaying)
         {
             _lastTimeMs = _player.Time; _lastLenMs = _player.Length;
+            if (_lastTimeMs > 1000) (Manager as PlaylistManager)?.ClearFailed();   // something really played again
             if (_pending == null && now - _lastUserSeekTick > ResumeRules.NaturalProgressMs) _naturalProgress = true;
             if (!_completedFlag && _naturalProgress && _lastLenMs >= ResumeRules.MinMediaMs
                 && _lastTimeMs >= ResumeRules.CompletionMs(_lastLenMs, Pb.CompletionPercent)) Checkpoint(CheckpointReason.Periodic);
@@ -660,6 +673,7 @@ public partial class MainViewModel : ObservableObject
         }
         CancelResume(); _pendingSeekMs = null;
         _seekCheckpointDue = 0;
+        _sourceGen++;                                        // an end event already queued must not start the next track
         _player.Stop();
         _playingPath = null; _playingFile = null; _naturalProgress = false; _completedFlag = false;
     }
