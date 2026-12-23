@@ -38,6 +38,13 @@ public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeco
     /// <summary>The container's first timestamp; MPEG-TS rarely starts at zero.</summary>
     public double StartSeconds { get; init; }
     public bool IsTransportStream { get; init; }
+    public bool IsMatroska { get; init; }
+
+    /// <summary>
+    /// Matroska and WebM report the last timestamp as the duration. When the file starts late,
+    /// the playing time is that minus the start, and an encoder's output is only that long.
+    /// </summary>
+    public double? Played(double? reported) => IsMatroska && StartSeconds > 0 && reported > StartSeconds ? reported - StartSeconds : reported;
     public IReadOnlyList<AudioTrackInfo> AudioTracks { get; init; } = Array.Empty<AudioTrackInfo>();
     public IReadOnlyDictionary<string, string> Tags { get; init; } = new Dictionary<string, string>();
     public int? CoverIndex { get; init; }
@@ -48,7 +55,7 @@ public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeco
     {
         double? v = p.Video && HasVideo ? VideoSeconds : null, a = p.Audio && HasAudio ? AudioSeconds : null;
         double? best = v is null ? a : a is null ? v : Math.Max(v.Value, a.Value);
-        return best ?? Seconds;
+        return Played(best ?? Seconds);
     }
 }
 
@@ -526,12 +533,12 @@ public sealed class ConversionService
             }
 
             var folder = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
-            long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, track?.Seconds ?? source.Expected(r.Preset), r.Preset);
+            long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, source.Played(track?.Seconds) ?? source.Expected(r.Preset), r.Preset);
             if (_freeBytes(folder) is { } free && free < need)
                 return End(ConversionState.Failed, $"Not enough disk space: about {need / 1048576:N0} MB needed, {free / 1048576:N0} MB free.");
 
             temp = ConversionRules.TempPath(r.Output);
-            double? expected = track == null ? source.Expected(r.Preset) : track.Seconds ?? source.Seconds;
+            double? expected = track == null ? source.Expected(r.Preset) : source.Played(track.Seconds ?? source.Seconds);
             Move(ConversionState.Converting);
             EngineResult run = new(false, "");
             string? used = null;
@@ -554,7 +561,7 @@ public sealed class ConversionService
             if (result == null || (r.Preset.Video && !result.HasVideo) || (r.Preset.Audio && source.HasAudio && !result.HasAudio))
                 return End(ConversionState.Failed, "The output is missing tracks or cannot be read.");
             // A track without its own length cannot be judged against the whole file's.
-            if ((track == null || track.Seconds != null) && expected is > 0 && result.Seconds is { } got && got < expected - Math.Max(2, expected.Value * 0.02))
+            if ((track == null || track.Seconds != null) && expected is > 0 && result.Played(result.Seconds) is { } got && got < expected - Math.Max(2, expected.Value * 0.02))
                 return End(ConversionState.Failed, $"The output is incomplete ({got:0}s of {expected:0}s). The source may be damaged.");
 
             if (track != null)

@@ -184,7 +184,7 @@ public sealed partial class FfmpegEngine : IConversionEngine
             return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video)
             {
                 Streams = all, ChapterCount = doc.RootElement.TryGetProperty("chapters", out var chapters) ? chapters.GetArrayLength() : 0,
-                Chapters = Chapters(doc.RootElement), StartSeconds = Start(doc.RootElement), IsTransportStream = doc.RootElement.TryGetProperty("format", out var kind) && Text(kind, "format_name") == "mpegts",
+                Chapters = Chapters(doc.RootElement), StartSeconds = Start(doc.RootElement), IsMatroska = doc.RootElement.TryGetProperty("format", out var box) && Text(box, "format_name")?.Contains("matroska") == true, IsTransportStream = doc.RootElement.TryGetProperty("format", out var kind) && Text(kind, "format_name") == "mpegts",
                 AudioTracks = tracks, Tags = fileTags, CoverIndex = coverIndex, CoverCodec = coverCodec,
             };
         }
