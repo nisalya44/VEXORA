@@ -45,6 +45,34 @@ export function parse(url, now = new Date()) {
   return { kind: "search", path: `${url.pathname}?${out}` };
 }
 
+// Durable Object name for this client, or null. The IP itself is never stored or logged.
+export async function clientName(ip, secret) {
+  if (!/^(?=.*[.:])[0-9a-fA-F:.]{2,45}$/.test(ip ?? "")) return null;
+  const bytes = (text) => new TextEncoder().encode(text);
+  const key = await crypto.subtle.importKey("raw", bytes(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes(ip.toLowerCase())));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Returns null when the request may continue, otherwise the response to send. Fails closed.
+async function enforce(request, env, kind) {
+  const closed = (event) => { log(event, kind, 503); return reply(503, "unavailable"); };
+  const secret = env.RATE_LIMIT_HMAC_SECRET;
+  if (!env.RATE_LIMITER) return closed("limiter_missing");
+  if (typeof secret !== "string" || secret.length < 32 || secret === env.TMDB_TOKEN) return closed("secret_invalid");
+  try {
+    // Only Cloudflare's header counts. X-Forwarded-For and anything else from the caller is ignored.
+    const name = await clientName(request.headers.get("CF-Connecting-IP"), secret);
+    if (!name) return closed("client_unidentified");
+    const result = await env.RATE_LIMITER.getByName(name).hit(kind);
+    if (result?.allowed === true) return null;
+    if (result?.allowed === false) return reply(429, "rate_limited", { "Retry-After": String(result.retryAfter) });
+    return closed("limiter_invalid");
+  } catch {
+    return closed("limiter_failed"); // the error itself is not logged: it may name the object
+  }
+}
+
 // forward(path) reaches the cached upstream entrypoint.
 export async function gateway(request, env, forward) {
   try {
@@ -56,12 +84,8 @@ export async function gateway(request, env, forward) {
     const route = parse(url);
     if (route.error) return route.error;
 
-    const limiter = route.kind === "search" ? env.SEARCH_LIMITER : env.DETAILS_LIMITER;
-    if (!limiter) { log("limiter_missing", route.kind, 503); return reply(503, "unavailable"); }
-    // Cloudflare sets this header. Anything missing or odd shares one bucket.
-    const ip = request.headers.get("CF-Connecting-IP") ?? "";
-    const key = /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip.toLowerCase() : "unknown";
-    if (!(await limiter.limit({ key })).success) return reply(429, "rate_limited", { "Retry-After": "60" });
+    const limited = await enforce(request, env, route.kind);
+    if (limited) return limited;
 
     return await forward(route.path);
   } catch {

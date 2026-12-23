@@ -3,6 +3,8 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { gateway, upstream } from "./handler.js";
 
+export { ClientRateLimiter } from "./limiter.js";
+
 export class TmdbUpstream extends WorkerEntrypoint {
   fetch(request) {
     const url = new URL(request.url);

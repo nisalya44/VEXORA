@@ -18,3 +18,4 @@ subtitle-keys.dat*
 Vexora.App/*.txt
 .wrangler/
 .dev.vars
+node_modules/
