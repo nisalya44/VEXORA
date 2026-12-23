@@ -235,7 +235,7 @@ public sealed class FfmpegEngine : IConversionEngine
     }
 
     public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false,
-        IReadOnlyDictionary<int, string>? coverFiles = null, string? chapterFile = null)
+        IReadOnlyDictionary<int, string>? coverFiles = null, string? chapterFile = null, string? subtitleFile = null)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file", "-i", "file:" + source };
@@ -249,6 +249,8 @@ public sealed class FfmpegEngine : IConversionEngine
             if (picture != null && !matroska) a.AddRange(new[] { "-f", art!.Png ? "png_pipe" : "jpeg_pipe", "-i", "file:" + picture });
             if (remux.Chapters != null)
                 a.AddRange(new[] { "-protocol_whitelist", "file", "-f", "ffmetadata", "-i", "file:" + chapterFile });
+            if (remux.Subtitles?.Edit.Add is { } extra)
+                a.AddRange(new[] { "-protocol_whitelist", "file", "-f", SubtitleRules.Demuxer(extra.Path), "-i", "file:" + subtitleFile });
             // Input seeking: it has to come before -i.
             if (remux.Clip is { Seek: > 0 } from) a.InsertRange(a.IndexOf("-i"), new[] { "-ss", from.Seek.ToString("0.######", CultureInfo.InvariantCulture) });
             if (remux.Clip is { Trim: > 0 } lead) a.AddRange(new[] { "-ss", lead.Trim.ToString("0.######", CultureInfo.InvariantCulture) });
@@ -266,7 +268,8 @@ public sealed class FfmpegEngine : IConversionEngine
             for (int n = 0; n < mapped.Count; n++)
             {
                 var s = mapped[n];
-                a.AddRange(new[] { "-map", IsNew(s) ? "1:v:0" : "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
+                bool subtitle = remux.Subtitles != null && s.Index == SubtitleRules.NewIndex;
+                a.AddRange(new[] { "-map", subtitle ? "1:s:0" : IsNew(s) ? "1:v:0" : "0:" + s.Index.ToString(CultureInfo.InvariantCulture) });
                 if (!IsNew(s)) continue;
                 foreach (var key in new[] { "comment", "title" })      // keep the replaced picture's description
                     if (s.Tags.TryGetValue(key, out var text)) a.AddRange(new[] { $"-metadata:s:{n}", key + "=" + text });
@@ -294,6 +297,15 @@ public sealed class FfmpegEngine : IConversionEngine
                     $"-metadata:s:{at}", "mimetype=" + (png ? "image/png" : "image/jpeg"),
                     $"-metadata:s:{at}", "filename=" + name });
             }
+            if (remux.Subtitles is { } subtitles)
+                for (int n = 0; n < mapped.Count; n++)
+                {
+                    var s = mapped[n];
+                    var change = subtitles.Edit.Changes.FirstOrDefault(c => c.Index == s.Index);
+                    if (change == null && s.Index != SubtitleRules.NewIndex) continue;      // untouched tracks keep their tags
+                    a.AddRange(new[] { $"-metadata:s:{n}", "language=" + (s.Language ?? "") });
+                    if (SubtitleRules.CanStoreTitle(p)) a.AddRange(new[] { $"-metadata:s:{n}", "title=" + (s.Title ?? "") });
+                }
             if (remux.Edit is { } edit)
                 foreach (var (key, value) in edit.Edits)
                 {
@@ -308,7 +320,7 @@ public sealed class FfmpegEngine : IConversionEngine
                         foreach (var other in names) a.AddRange(new[] { target, other + "=" });
                     }
                 }
-            if (p.Muxer == "matroska") a.AddRange(new[] { "-default_mode", "passthrough" });
+            if (p.Muxer == "matroska" || p.Muxer == "webm" && remux.Subtitles != null) a.AddRange(new[] { "-default_mode", "passthrough" });
             if (p.Muxer is "mp4" or "mov" || p.Muxer == "ipod" && (p.Remux.Edit != null || p.Remux.Art != null || p.Remux.Chapters != null)) a.AddRange(new[] { "-movflags", "+faststart" });
         }
         else if (p.AudioStream is { } stream)
@@ -339,8 +351,18 @@ public sealed class FfmpegEngine : IConversionEngine
         bool cover = preset.FromAudio && (await ProbeAsync(source, ct).ConfigureAwait(false))?.HasCover == true;
         var covers = new Dictionary<int, string>();
         var chapterFile = preset.Remux?.Chapters != null ? tempOutput + ".chapters.txt" : null;
+        var external = preset.Remux?.Subtitles?.Edit.Add;
+        var subtitleFile = external != null ? tempOutput + ".sub" + Path.GetExtension(external.Path).ToLowerInvariant() : null;
         try
         {
+            if (external != null)
+            {
+                // Work from our own copy, checked against what the user picked.
+                var (data, error) = SubtitleRules.ReadFile(external.Path);
+                if (data == null) return new(false, error!);
+                if (SubtitleRules.Hash(data) != external.Sha256) return new(false, "The subtitle file changed since it was chosen.");
+                await File.WriteAllBytesAsync(subtitleFile!, data, ct).ConfigureAwait(false);
+            }
             if (preset.Remux?.Art?.Edit is { Image: { } chosen } change)
             {
                 // Work from our own copy, checked against what the user picked.
@@ -349,7 +371,7 @@ public sealed class FfmpegEngine : IConversionEngine
                 covers[-1] = tempOutput + (change.Png ? ".art.png" : ".art.jpg");
                 await File.WriteAllBytesAsync(covers[-1], data, ct).ConfigureAwait(false);
             }
-            if (preset.Remux is { } plan && (plan.Edit != null || plan.Art != null || plan.Chapters != null) && preset.Muxer is "matroska" or "webm")
+            if (preset.Remux is { } plan && (plan.Edit != null || plan.Art != null || plan.Chapters != null || plan.Subtitles != null) && preset.Muxer is "matroska" or "webm")
                 foreach (var art in plan.Streams.Where(s => s.IsAttachedPicture && s.Index != plan.Art?.Edit.Target))
                 {
                     var i = art.Index.ToString(CultureInfo.InvariantCulture);
@@ -361,7 +383,7 @@ public sealed class FfmpegEngine : IConversionEngine
                 }
             if (preset.Remux?.Chapters is { } chapters)
                 await File.WriteAllTextAsync(chapterFile!, ChapterEditRules.Export(chapters.Chapters), new System.Text.UTF8Encoding(false), ct).ConfigureAwait(false);
-            var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover, covers, chapterFile), line =>
+            var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover, covers, chapterFile, subtitleFile), line =>
             {
                 ConversionRules.ReadProgressLine(line, ref done, ref speed, out bool end);
                 if (end) progress(done, speed);
@@ -370,7 +392,7 @@ public sealed class FfmpegEngine : IConversionEngine
         }
         finally
         {
-            foreach (var file in covers.Values.Append(chapterFile).OfType<string>())
+            foreach (var file in covers.Values.Append(chapterFile).Append(subtitleFile).OfType<string>())
                 try { File.Delete(file); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a leftover temporary picture is harmless */ }
         }

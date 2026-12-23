@@ -755,6 +755,12 @@ public partial class MainWindow : Window
         if (new ChapterEditorWindow(_conversions, MediaSource.IsNetwork(current) ? null : current, Jump) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowSubtitleTracks(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (new SubtitleTracksWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private void ShowBatchMetadata(object s, RoutedEventArgs e)
     {
         var current = _vm.PlayingPath ?? _vm.Selected?.Path;

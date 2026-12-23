@@ -68,6 +68,8 @@ public sealed record RemuxSettings
     public ArtworkEdit? Artwork { get; init; }
     /// <summary>A chapter edit. Null for every other job.</summary>
     public ChapterEdit? Chapters { get; init; }
+    /// <summary>A subtitle track edit. Null for every other job.</summary>
+    public SubtitleEdit? Subtitles { get; init; }
 }
 
 /// <summary>What the engine needs to build the arguments: validated streams in source order.</summary>
@@ -82,6 +84,8 @@ public sealed record RemuxPlan(IReadOnlyList<MediaStreamInfo> Streams, bool Keep
     public ArtworkPlan? Art { get; init; }
     /// <summary>Set for a chapter edit.</summary>
     public ChapterPlan? Chapters { get; init; }
+    /// <summary>Set for a subtitle track edit.</summary>
+    public SubtitlePlan? Subtitles { get; init; }
 }
 
 public static class RemuxRules
@@ -156,6 +160,9 @@ public static class RemuxRules
     {
         if (!IsContainer(p)) return "Remuxing needs a remux container.";
         if (s.Streams is not { Count: > 0 }) return "Choose at least one stream.";
+        if (SubtitleRules.IsSubtitlePreset(p) != (s.Subtitles != null)) return "The subtitle settings do not suit this format.";
+        if (s.Subtitles != null) return s.Clip != null || s.FrameAccurate || s.TagEdits != null || s.Artwork != null || s.Chapters != null
+            ? "A subtitle edit cannot be combined with another change." : SubtitleRules.Validate(s.Subtitles, p);
         if (ChapterEditRules.IsChapterPreset(p) != (s.Chapters != null)) return "The chapter settings do not suit this format.";
         if (s.Chapters != null) return s.Clip != null || s.FrameAccurate || s.TagEdits != null || s.Artwork != null
             ? "A chapter edit cannot be combined with another change." : null;     // Plan checks the chapters
@@ -187,6 +194,7 @@ public static class RemuxRules
         if (s.TagEdits != null) return MetadataRules.Plan(p, s, source);
         if (s.Artwork != null) return ArtworkRules.Plan(p, s, source);
         if (s.Chapters != null) return ChapterEditRules.Plan(p, s, source);
+        if (s.Subtitles != null) return SubtitleRules.Plan(p, s, source);
         if (s.FrameAccurate && ExactClipRules.Validate(s, encoding) is { } exact) return (null, exact);
         var chosen = new List<MediaStreamInfo>();
         foreach (var pick in s.Streams.OrderBy(x => x.Index))
@@ -217,6 +225,7 @@ public static class RemuxRules
         if (plan.Edit is { } edit) return MetadataRules.Verify(p, edit, source, output);
         if (plan.Art is { } art) return ArtworkRules.Verify(p, art, source, output);
         if (plan.Chapters is { } chapters) return ChapterEditRules.Verify(p, chapters, source, output);
+        if (plan.Subtitles != null) return SubtitleRules.Verify(p, plan, source, output);
         var notes = new List<string>();
         // MP4 and MOV store chapters as an extra data track; that is not an unselected stream.
         var got = output.Streams.Where(s => !(s.Type == MediaStreamType.Data && s.Codec == "bin_data" && plan.KeepChapters
