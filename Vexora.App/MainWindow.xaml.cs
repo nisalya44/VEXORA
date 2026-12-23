@@ -36,6 +36,8 @@ public partial class MainWindow : Window
 
     public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
+        Loaded += (_, _) => WatchWelcome();
+        Closed += (_, _) => _welcomeTimer.Stop();
         _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video, () => settings.Current.AudioMixer);
         InitializeComponent();
         _settings = settings;

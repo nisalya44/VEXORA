@@ -2,7 +2,7 @@
  Title="About VEXORA" Width="360" SizeToContent="Height" ResizeMode="NoResize" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
  <StackPanel Margin="24,20">
-  <Image Source="{StaticResource VexoraLogo}" Width="150" RenderOptions.BitmapScalingMode="HighQuality"/>
+  <Image Source="{DynamicResource VexoraLogo}" Width="150" RenderOptions.BitmapScalingMode="HighQuality"/>
   <TextBlock x:Name="VersionText" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,12,0,0"/>
   <TextBlock x:Name="EngineText" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,16"/>
   <Button Style="{StaticResource PillButton}" Content="OK" MinWidth="80" HorizontalAlignment="Center" IsDefault="True" IsCancel="True" Click="CloseClicked"/>

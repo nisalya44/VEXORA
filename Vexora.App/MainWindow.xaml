@@ -6,7 +6,7 @@
    <Grid Margin="{DynamicResource BarPad}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
-     <Image Source="{StaticResource VexoraLogo}" Height="28" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+     <Image Source="{DynamicResource VexoraLogo}" Height="28" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
      <TextBlock Text="VEXORA" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
     </StackPanel>
       <Menu x:Name="MainMenu" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Text}" VerticalAlignment="Center">
@@ -553,11 +553,11 @@
      </DockPanel>
      <app:VisualizerView x:Name="Visualizer" Grid.Row="1" Margin="16,0,16,16" IsHitTestVisible="False"/>
     </Grid>
-    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-     <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
-     <Image Source="{StaticResource VexoraLogo}" Width="180" Margin="0,0,0,8" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+    <StackPanel x:Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" Margin="24">
+     <Image Source="{DynamicResource VexoraLogo}" Width="180" Margin="0,0,0,10" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
      <TextBlock Text="VEXORA" FontSize="44" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
-     <TextBlock Text="Drop a video here or press Ctrl+O" FontSize="14" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+     <TextBlock Text="Your media. Your stage." FontSize="18" Foreground="#E8EAF0" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+     <TextBlock Text="Drop a file here or press Ctrl+O to start the show" FontSize="14" Foreground="#8A90A0" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0"/>
     </StackPanel>
    </Grid>
   </vlc:VideoView>

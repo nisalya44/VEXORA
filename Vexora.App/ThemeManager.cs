@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Vexora.Core;
@@ -62,6 +63,8 @@ public sealed class ThemeManager : IDisposable
         Set(app, "Line", line); Set(app, "Text", text); Set(app, "Muted", muted);
         Set(app, "Accent", accent); Set(app, "AccentHi", hi); Set(app, "AccentDim", dim); Set(app, "OnAccent", onAccent);
 
+        app.Resources["VexoraLogo"] = Logo(accent, a.AccentColor);
+
         bool compact = a.Density == 1;
         app.Resources["IconBtnW"] = compact ? 30.0 : 36.0;
         app.Resources["IconBtnH"] = compact ? 26.0 : 32.0;
@@ -71,6 +74,22 @@ public sealed class ThemeManager : IDisposable
         app.Resources["ItemPad"] = compact ? new Thickness(10, 3, 10, 3) : new Thickness(12, 6, 12, 6);
         app.Resources["BarPad"] = compact ? new Thickness(10, 3, 10, 3) : new Thickness(14, 6, 14, 6);
         app.Resources["ControlPad"] = compact ? new Thickness(12, 6, 12, 6) : new Thickness(16, 10, 16, 10);
+    }
+
+    private BitmapSource? _originalLogo;
+
+    private BitmapSource Logo(Color accent, string accentHex)
+    {
+        _originalLogo ??= new BitmapImage(new Uri("pack://application:,,,/Assets/vexora-logo.png"));
+        if (string.Equals(accentHex, LogoTint.OriginalAccent, StringComparison.OrdinalIgnoreCase)) return _originalLogo;
+        var source = new FormatConvertedBitmap(_originalLogo, PixelFormats.Bgra32, null, 0);
+        int width = source.PixelWidth, height = source.PixelHeight, stride = width * 4;
+        var pixels = new byte[stride * height];
+        source.CopyPixels(pixels, stride, 0);
+        LogoTint.Apply(pixels, accent.R, accent.G, accent.B);
+        var tinted = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        tinted.Freeze();
+        return tinted;
     }
 
     private static void Set(Application app, string key, Color c)
