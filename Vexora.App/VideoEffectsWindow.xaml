@@ -143,6 +143,17 @@
      </StackPanel>
     </Border>
 
+    <!-- ===== HDR output ===== -->
+    <TextBlock Style="{StaticResource SectionLabel}" Text="HDR OUTPUT"/>
+    <Border Style="{StaticResource Card}" Padding="16,14">
+     <StackPanel>
+      <ComboBox ItemsSource="{Binding HdrChoices}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding HdrOutput}" Height="28"/>
+      <TextBlock Margin="0,8,0,0" FontSize="12" Text="{Binding HdrNote}" TextWrapping="Wrap"/>
+      <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+       Text="Automatic: the video engine follows your display and converts HDR for SDR screens. Force SDR: always output SDR, with no HDR passthrough. Works with the Direct3D11 video output and takes effect after restarting VEXORA. Playback only."/>
+     </StackPanel>
+    </Border>
+
     <!-- ===== Deinterlacing ===== -->
     <TextBlock Style="{StaticResource SectionLabel}" Text="DEINTERLACING"/>
     <Border Style="{StaticResource Card}" Padding="16,14">
@@ -175,7 +186,7 @@
 
   <Border Grid.Row="2" Padding="22,10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
    <DockPanel>
-    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Reset all video settings" Command="{Binding ResetEverythingCommand}" ToolTip="Picture, zoom, aspect ratio, crop and deinterlacing"/>
+    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Reset all video settings" Command="{Binding ResetEverythingCommand}" ToolTip="Picture, zoom, aspect ratio, crop, deinterlacing and HDR output"/>
     <TextBlock Text="Settings are saved automatically." Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
    </DockPanel>
   </Border>

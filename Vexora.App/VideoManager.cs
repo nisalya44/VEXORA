@@ -53,6 +53,16 @@ public partial class VideoManager : ObservableObject
     [ObservableProperty] private string aspect = "";
     [ObservableProperty] private string crop = "";
     [ObservableProperty] private string deinterlace = "";
+    [ObservableProperty] private string hdrOutput = VideoSettings.HdrAuto;
+    private string? _startupHdr;   // what the running engine was started with
+    public IReadOnlyList<VideoChoice> HdrChoices { get; } = new VideoChoice[] { new("Automatic (recommended)", VideoSettings.HdrAuto), new("Force SDR", VideoSettings.HdrForceSdr) };
+    public string HdrNote => (S.HdrOutput == VideoSettings.HdrForceSdr ? "Current choice: Force SDR." : "Current choice: Automatic.")
+        + (_startupHdr is not null && _startupHdr != S.HdrOutput ? " Restart VEXORA to apply it." : "");
+    partial void OnHdrOutputChanged(string value)
+    {
+        if (_suppress || value is null) return;
+        S.HdrOutput = value; Persist(); OnPropertyChanged(nameof(HdrNote));
+    }
     [ObservableProperty] private string customAspectText = "";
     [ObservableProperty] private string cropLeft = "0";
     [ObservableProperty] private string cropTop = "0";
@@ -88,6 +98,7 @@ public partial class VideoManager : ObservableObject
         Brightness = p.Brightness; Contrast = p.Contrast; Saturation = p.Saturation; Hue = p.Hue; Gamma = p.Gamma;
         SelectedPreset = s.Preset;
         ZoomSlider = s.Zoom > 0 ? s.Zoom : 1; Aspect = s.AspectRatio; Crop = s.Crop; Deinterlace = s.Deinterlace;
+        _startupHdr ??= s.HdrOutput; HdrOutput = s.HdrOutput;
         ResetPictureOnNewMedia = s.ResetPictureOnNewMedia; ResetViewOnNewMedia = s.ResetViewOnNewMedia;
         if (VideoOptions.TryParseBorders(s.Crop, out int l, out int t, out int r, out int b))
         { CropLeft = l.ToString(CultureInfo.InvariantCulture); CropTop = t.ToString(CultureInfo.InvariantCulture); CropRight = r.ToString(CultureInfo.InvariantCulture); CropBottom = b.ToString(CultureInfo.InvariantCulture); }
@@ -451,6 +462,8 @@ public partial class VideoManager : ObservableObject
         ResetPictureValues();
         ResetViewValues();
         S.Deinterlace = ""; _suppress = true; Deinterlace = ""; _suppress = false;
+        S.HdrOutput = VideoSettings.HdrAuto; _suppress = true; HdrOutput = S.HdrOutput; _suppress = false;
+        OnPropertyChanged(nameof(HdrNote));
         Persist(); RaiseLabels();
         PushPicture(); PushView(force: false);
         Status = "All video settings reset";

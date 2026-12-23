@@ -190,8 +190,17 @@ public sealed class VideoSettings
         set { var v = value.Clamped(); Brightness = v.Brightness; Contrast = v.Contrast; Saturation = v.Saturation; Hue = v.Hue; Gamma = v.Gamma; }
     }
 
+    public const string HdrAuto = "auto", HdrForceSdr = "sdr";
+    /// <summary>"auto" leaves the engine to follow the display; "sdr" forces SDR output.</summary>
+    public string HdrOutput { get; set; } = HdrAuto;
+
+    /// <summary>LibVLC startup arguments for the HDR choice. Automatic adds nothing, so the engine behaves as before.
+    /// Only the Direct3D11 video output reads this option.</summary>
+    public List<string> HdrStartupArguments() => HdrOutput == HdrForceSdr ? new() { "--d3d11-hdr-mode=never" } : new();
+
     public VideoSettings Sanitize()
     {
+        HdrOutput = HdrOutput == HdrForceSdr ? HdrForceSdr : HdrAuto;
         var clamped = Picture;                              // reading clamps every value and replaces NaN / infinity
         Picture = clamped;
         Preset = PicturePresets.Detect(clamped);            // the name always follows the values, so a hand-edited file can't show a wrong preset

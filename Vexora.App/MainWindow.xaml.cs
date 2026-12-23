@@ -36,7 +36,7 @@ public partial class MainWindow : Window
 
     public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
-        _player = new VlcPlayer(() => settings.Current.Playback.Engine);
+        _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video);
         InitializeComponent();
         _settings = settings;
         _conversions = new ConversionHost(settings.DataDirectory);
