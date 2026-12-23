@@ -108,7 +108,7 @@ public partial class ArtworkWindow : Window
         CurrentImage.Source = Bitmap(_current);
     }
 
-    private static BitmapImage? Bitmap(byte[] data)
+    internal static BitmapImage? Bitmap(byte[] data)
     {
         try
         {

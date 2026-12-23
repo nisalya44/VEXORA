@@ -130,3 +130,16 @@ Changes are saved as a new `name_cover` copy by stream copy; the result, includi
 - Ogg and Opus: extract and remove only. MOV, WebM, WAV and other types are not supported.
 - New artwork must be JPEG or PNG, up to 20 MB. With several pictures, only the selected one is replaced or removed.
 - Files with data tracks are refused.
+
+## Batch embedded artwork (Phase 6D)
+**Media > Batch Embedded Artwork...** changes the cover art of several local files at once. It needs FFmpeg.
+
+- *All files* tab: **Keep original** (default), **Add**, **Replace** or **Remove**, plus one shared JPEG/PNG image for Add and Replace.
+- *Selected file* tab: override the operation, give the file its own image, and pick which picture to change.
+- **Add** only applies to files without artwork. **Replace** and **Remove** need existing artwork.
+- A file with several pictures is not changed until you pick one; the others are preserved.
+- Formats and restrictions are the same as for single files (above).
+- Each changed file gets its own `name_cover` copy and queue job; taken names get a number. Sources are never overwritten.
+- Streams are copied, not re-encoded. Metadata, chapters, other streams and picture bytes are verified.
+- A file that cannot be changed shows why and does not stop the others. Do not change or move a chosen image until its jobs finish.
+- **Remove from list** does not delete files or cancel queued jobs.
