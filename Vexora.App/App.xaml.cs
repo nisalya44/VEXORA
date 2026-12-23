@@ -11,10 +11,17 @@ public partial class App : System.Windows.Application
     public App() => DispatcherUnhandledException += (_, e) =>
     {
         var text = Redactor.Clean(e.Exception.ToString());        // addresses and keys never reach the log or the screen
-        try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "vexora-error.log"), text); }
+        try
+        {
+            // The install folder can be read-only (Program Files), so the log lives with the other user data.
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VEXORA");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "vexora-error.log"), text);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         System.Windows.MessageBox.Show(text, "VEXORA error");
         e.Handled = true;
+        if (_main == null) Shutdown(1);                           // startup failed: do not leave a windowless process behind
     };
 
     protected override void OnStartup(System.Windows.StartupEventArgs e)
