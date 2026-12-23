@@ -262,3 +262,17 @@ VEXORA encrypts network addresses with Windows DPAPI (current user) before savin
 
 ## VLC-style settings
 Preferences has a new **Audio, Video & Codecs** page: interface behaviour, audio, video, subtitle, codec and network options. Time-stretching, volume normalization and replay gain apply after a restart; the other file options apply to the next file opened.
+
+## Burn subtitles (Phase 7E)
+
+**Media > Burn Subtitles...** draws one subtitle track into the picture, so it shows in every player. **Embedded Subtitle Tracks** is different: it adds selectable tracks without re-encoding.
+
+- **Embedded:** choose the video, then the track. Nothing is selected for you.
+- **External:** choose a file, or pick one from the video's folder (where Smart Subtitle Finder saves by default). `.srt`, `.ass`, `.ssa`, `.vtt`, MicroDVD `.sub`, VobSub `.idx` + `.sub`, `.sup`. Text files must be UTF-8 or UTF-16.
+- **Tested:** SRT, ASS, SSA, WebVTT, MicroDVD, VobSub, PGS, DVD and DVB pictures. MOV_TEXT and other decoders are accepted but not covered by a test.
+- **FFmpeg:** text needs the `subtitles` filter (a build with libass); pictures need `overlay`. If something is missing, the window says what.
+- **Quality:** the video is always re-encoded. Audio is copied when the container allows it. HDR is not tone-mapped.
+- **Output:** MP4 or MKV. Existing files are never overwritten. The burned track is removed unless you keep it. MP4 keeps only text tracks, and may show the first one by default.
+- Picture subtitles larger than the video's shape are scaled to fit inside the frame.
+
+**Troubleshooting:** "no 'subtitles' filter" means install a full FFmpeg build. "No subtitle line would be visible" means check that the file matches the video, and check the delay.

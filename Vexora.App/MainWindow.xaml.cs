@@ -739,6 +739,21 @@ public partial class MainWindow : Window
         _convertWin.Activate();
     }
 
+    private BurnSubtitlesWindow? _burnWin;
+
+    private void ShowBurnSubtitles(object s, RoutedEventArgs e)
+    {
+        if (_burnWin == null)
+        {
+            var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+            _burnWin = new BurnSubtitlesWindow(_conversions, OpenConversionQueue, MediaSource.IsNetwork(current) ? null : current) { Owner = this };
+            _burnWin.Closed += (_, _) => _burnWin = null;
+            _burnWin.Show();
+        }
+        else if (_burnWin.WindowState == WindowState.Minimized) _burnWin.WindowState = WindowState.Normal;
+        _burnWin.Activate();
+    }
+
     private void ShowRemux(object s, RoutedEventArgs e)
     {
         var current = _vm.PlayingPath ?? _vm.Selected?.Path;
