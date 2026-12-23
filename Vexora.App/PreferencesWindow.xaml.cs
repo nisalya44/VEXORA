@@ -9,7 +9,7 @@ namespace Vexora.App;
 
 public partial class PreferencesWindow : Window
 {
-    private static readonly string[] Titles = { "General", "Appearance", "Playback", "Library", "Playlist", "Keyboard Shortcuts", "Advanced" };
+    private static readonly string[] Titles = { "General", "Appearance", "Playback", "Library", "Playlist", "Keyboard Shortcuts", "Advanced", "Audio, Video & Codecs" };
     private static readonly string[] Subtitles =
     {
         "Startup, window and session behaviour.",
@@ -18,9 +18,10 @@ public partial class PreferencesWindow : Window
         "How VEXORA scans your media folders. Library folders and history are never changed by these options.",
         "How playlists open, save and start.",
         "Change the keys used to control playback. Conflicts are never allowed.",
-        "Storage, backups, reset options and application information."
+        "Storage, backups, reset options and application information.",
+        "Interface behaviour, audio, video, subtitle and codec options, as in VLC."
     };
-    private static readonly string?[] Sections = { "General", "Appearance", "Playback", "Library", "Playlist", "Shortcuts", null };
+    private static readonly string?[] Sections = { "General", "Appearance", "Playback", "Library", "Playlist", "Shortcuts", null, "Engine" };
 
     private readonly SettingsService _settings;
     private readonly PreferencesViewModel _vm;
@@ -33,7 +34,7 @@ public partial class PreferencesWindow : Window
         _settings = settings;
         _vm = new PreferencesViewModel(settings, actions);
         DataContext = _vm;
-        _pages = new UIElement[] { Page0, Page1, Page2, Page3, Page4, Page5, Page6 };
+        _pages = new UIElement[] { Page0, Page1, Page2, Page3, Page4, Page5, Page6, Page7 };
         ShowPage(0);
         ApplySavedBounds();
         ApplyScale();

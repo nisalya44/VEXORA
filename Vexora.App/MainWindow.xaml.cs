@@ -13,7 +13,7 @@ namespace Vexora.App;
 
 public partial class MainWindow : Window
 {
-    private readonly VlcPlayer _player = new();
+    private readonly VlcPlayer _player;
     private RecordingController? _recorder;
     private RecordingController Recorder => _recorder ??= new RecordingController(_player.CreateRecordingEngine());
     private readonly SettingsService _settings;
@@ -36,6 +36,7 @@ public partial class MainWindow : Window
 
     public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
+        _player = new VlcPlayer(() => settings.Current.Playback.Engine);
         InitializeComponent();
         _settings = settings;
         _conversions = new ConversionHost(settings.DataDirectory);
@@ -60,7 +61,7 @@ public partial class MainWindow : Window
         _lib.ViewUpdated += LibViewUpdated;
         _lib.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryViewModel.ViewMode)) Dispatcher.BeginInvoke(new Action(RestoreLibSelection), DispatcherPriority.Loaded); };
         RecentPanel.DataContext = _lib;
-        _vm.Opened += _lib.Record;
+        _vm.Opened += path => { if (settings.Current.Playback.Engine.SaveRecentItems) _lib.Record(path); };
         _vm.Opened += _ => _shotWin?.CurrentMediaChanged();           // keeps the "Current media" view in step with what plays
         _vm.ConfirmResume = AskResume;
         _vm.SubtitleSearchRequested += FindSubtitles;
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
         StartMouseWheel();
+        StartVlcStyleBehaviour();
         // The video lives in its own overlay window. Without this the first click on the video leaves keyboard focus in a window
         // that has nothing focusable, so F, Space, Esc and the other shortcuts did nothing until you clicked the title bar.
         Overlay.Loaded += (_, _) => Overlay.Focus();

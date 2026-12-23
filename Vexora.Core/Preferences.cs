@@ -98,6 +98,7 @@ public sealed class PlaybackSettings
     /// <summary>What each mouse wheel axis does over the video and the control bar (a <see cref="WheelAction"/> value).</summary>
     public int WheelVertical { get; set; } = (int)WheelAction.Volume;
     public int WheelHorizontal { get; set; } = (int)WheelAction.Position;
+    public EngineSettings Engine { get; set; } = new();
     public int SeekForwardSeconds { get; set; } = 10;
     public int SeekBackwardSeconds { get; set; } = 10;
     /// <summary>The shorter jump (Shift+arrows).</summary>
@@ -108,6 +109,7 @@ public sealed class PlaybackSettings
     {
         if (!Enum.IsDefined((WheelAction)WheelVertical)) WheelVertical = (int)WheelAction.Volume;
         if (!Enum.IsDefined((WheelAction)WheelHorizontal)) WheelHorizontal = (int)WheelAction.Position;
+        Engine = (Engine ?? new()).Sanitize();
         DefaultVolume = VolumeBoost.Clamp(DefaultVolume);
         ControlsHideSeconds = ControlBarRules.Clean(ControlsHideSeconds);
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;

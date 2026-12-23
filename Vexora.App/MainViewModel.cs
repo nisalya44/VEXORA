@@ -196,7 +196,7 @@ public partial class MainViewModel : ObservableObject
         // At startup the defaults become the current values. Later they only change when the default itself was edited,
         // so a volume or speed the user picked with the player controls is never overridden by unrelated preference changes.
         // At startup the last chosen volume wins; editing the default later still applies it.
-        if (initial) Volume = _settings.Current.Session.Volume ?? pb.DefaultVolume;
+        if (initial) Volume = pb.Engine.AlwaysDefaultVolume ? pb.DefaultVolume : _settings.Current.Session.Volume ?? pb.DefaultVolume;
         else if (pb.DefaultVolume != _appliedDefaultVolume) Volume = pb.DefaultVolume;
         if (initial || pb.DefaultSpeed != _appliedDefaultSpeed) Speed = pb.DefaultSpeed;
         _appliedDefaultVolume = pb.DefaultVolume;

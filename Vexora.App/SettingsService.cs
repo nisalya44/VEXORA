@@ -87,6 +87,7 @@ public sealed class SettingsService
             case "General": Current.General = new(); break;
             case "Appearance": Current.Appearance = new(); break;
             case "Playback": Current.Playback = new(); break;
+            case "Engine": Current.Playback.Engine = new(); break;
             case "Library": Current.Library = new(); break;
             case "Playlist": Current.Playlist = new(); break;
             case "Shortcuts": Current.Shortcuts = new(); break;
