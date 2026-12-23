@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\vexora-logo.png" />
+    <Resource Include="Assets\tmdb-logo.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Vexora.Infrastructure/Vexora.Infrastructure.csproj" />

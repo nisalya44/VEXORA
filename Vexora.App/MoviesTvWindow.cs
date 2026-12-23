@@ -7,7 +7,7 @@ using Vexora.Infrastructure;
 namespace Vexora.App;
 
 /// <summary>Movies, TV shows and unmatched videos from the Library. Media files are never changed.</summary>
-public sealed class MoviesTvWindow : Window
+public sealed partial class MoviesTvWindow : Window
 {
     private sealed record Entry(ParsedTitle Title, string Text)
     {
@@ -33,7 +33,7 @@ public sealed class MoviesTvWindow : Window
     public MoviesTvWindow(IReadOnlyList<LibraryRow> rows, string dataDirectory, Action<string> play,
         Func<string, double> progress, Func<LibraryRow, Task> favorite)
     {
-        _play = play; _progress = progress; _favorite = favorite;
+        _data = dataDirectory; _play = play; _progress = progress; _favorite = favorite;
         _rows = rows.Where(r => r.IsVideo && !r.IsMissing).ToList();
         _store = new TitleRecordStore(Path.Combine(dataDirectory, "titles.json"));
         _records = _store.Load();
@@ -61,6 +61,9 @@ public sealed class MoviesTvWindow : Window
         Add("Edit details", Edit);
         Add("Reset to automatic", () => { if (Selected is { } t) Change(t.Path, r => r.Correction = null); });
 
+        Add("Search online", SearchOnline);
+        Add("Clear online match", () => { if (Selected is { } t) { new OnlineMatchStore(_data).Set(Key(t), null); Show_(); } });
+
         var bottom = new StackPanel(); bottom.Children.Add(_note); bottom.Children.Add(buttons);
         var root = new DockPanel { Margin = new Thickness(20) };
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
@@ -73,7 +76,7 @@ public sealed class MoviesTvWindow : Window
         _view.SelectionChanged += (_, _) => Show_();
         _series.SelectionChanged += (_, _) => { FillSeasons(); Show_(); };
         _season.SelectionChanged += (_, _) => Show_();
-        _list.SelectionChanged += (_, _) => ShowDetails();
+        _list.SelectionChanged += (_, _) => { ShowDetails(); ShowOnline(); };
         _search.TextChanged += (_, _) => Show_();
         _list.MouseDoubleClick += (_, _) => Play(Selected);
         Reload();

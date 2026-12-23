@@ -5,6 +5,13 @@
   <Image Source="{DynamicResource VexoraLogo}" Width="150" RenderOptions.BitmapScalingMode="HighQuality"/>
   <TextBlock x:Name="VersionText" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,12,0,0"/>
   <TextBlock x:Name="EngineText" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,16"/>
+  <Button HorizontalAlignment="Center" Cursor="Hand" Click="TmdbClicked" ToolTip="https://www.themoviedb.org" AutomationProperties.Name="Open the TMDb website">
+   <Button.Template>
+    <ControlTemplate TargetType="Button"><Border Background="Transparent" Padding="4"><ContentPresenter/></Border></ControlTemplate>
+   </Button.Template>
+   <Image Source="Assets/tmdb-logo.png" Width="90" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+  </Button>
+  <TextBlock Text="This product uses the TMDB API but is not endorsed or certified by TMDB." FontSize="11" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,16"/>
   <Button Style="{StaticResource PillButton}" Content="OK" MinWidth="80" HorizontalAlignment="Center" IsDefault="True" IsCancel="True" Click="CloseClicked"/>
  </StackPanel>
 </Window>

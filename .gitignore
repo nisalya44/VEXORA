@@ -16,3 +16,4 @@ Vexora.App/*.key
 subtitle-keys.dat*
 *.dpapi
 Vexora.App/*.txt
+.wrangler/
