@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         StartShotButtonWatch();
         StartVisualizer();
         StartControlBarWatch();
+        StartSeekPreview();
         ApplyScale();
         settings.Changed += OnSettingsChanged;
         Loaded += async (_, _) =>
@@ -125,6 +126,7 @@ public partial class MainWindow : Window
             _recorder?.Dispose();                 // before the shared LibVLC goes away
             _recordings?.Dispose();               // after the recorder, so the final file size is saved
             StopVisualizer();                     // its player must go before the shared LibVLC
+            StopSeekPreview();
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
         };
     }
