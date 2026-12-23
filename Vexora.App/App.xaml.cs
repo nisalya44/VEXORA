@@ -25,6 +25,9 @@ public partial class App : System.Windows.Application
         var store = new JsonLibraryStore();
         var settings = new SettingsService(store);
         settings.Load();
+        // Plain addresses from earlier versions are encrypted before any store reads them.
+        foreach (var file in new[] { IptvStore.FileName, Path.Combine("epg", "sources.json") })
+            UrlVault.Default.Migrate(Path.Combine(settings.DataDirectory, file));
         _theme = new ThemeManager(settings);
         _theme.Apply();
         var window = new MainWindow(store, settings);

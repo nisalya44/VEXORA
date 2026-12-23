@@ -41,6 +41,7 @@ public static class M3u
         foreach (var e in entries)
         {
             if (e.Source.Any(c => c is '\r' or '\n')) continue;          // would inject extra lines
+            if (ProtectedUrl.IsLocked(e.Source)) continue;              // not usable outside VEXORA
             bool net = MediaSource.IsNetwork(e.Source);
             if (!net && e.Source.Contains("://")) continue;             // unsupported scheme
             var name = net ? MediaSource.CleanTitle(e.Title) ?? MediaSource.DisplayName(e.Source)

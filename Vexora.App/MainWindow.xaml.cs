@@ -562,6 +562,9 @@ public partial class MainWindow : Window
     private void ImportM3u(object s, RoutedEventArgs e) { foreach (var f in Pick("Playlists|*.m3u;*.m3u8")) _vm.Status = _mgr.Import(f); }
     private void ExportM3u(object s, RoutedEventArgs e)
     {
+        if (_mgr.HasNetworkEntries && MessageBox.Show(this,
+                "The exported file will contain the full stream addresses, including any passwords or tokens. It is not encrypted.\n\nContinue?",
+                "VEXORA", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         var d = new SaveFileDialog { Filter = "M3U8 playlist|*.m3u8", FileName = _mgr.Current?.Data.Name ?? "playlist" };
         if (d.ShowDialog(this) == true) _vm.Status = _mgr.Export(d.FileName);
     }

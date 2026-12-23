@@ -28,18 +28,19 @@ internal static class SafeJsonFile
     }
 
     /// <summary>Returns the first of the main file and its backup that parses as JSON, or null. A damaged main file is copied aside once so nothing is lost.</summary>
-    public static JsonDocument? ReadFirstValid(string path)
+    public static JsonDocument? ReadFirstValid(string path, UrlVault? vault = null)
     {
         foreach (var candidate in new[] { path, path + ".bak" })
         {
             try
             {
                 if (!File.Exists(candidate)) continue;
-                return JsonDocument.Parse(File.ReadAllText(candidate));
+                var json = File.ReadAllText(candidate);
+                return JsonDocument.Parse(vault == null ? json : vault.Open(json));
             }
             catch
             {
-                if (candidate == path) { try { File.Copy(path, path + ".corrupt", true); } catch { } }
+                if (candidate == path) { try { File.Copy(path, path + ".corrupt", true); } catch { } vault?.Migrate(path); }
             }
         }
         return null;

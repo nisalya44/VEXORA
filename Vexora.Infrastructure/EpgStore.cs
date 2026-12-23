@@ -10,6 +10,7 @@ public sealed class EpgStore
 
     private readonly string _dir;
     private readonly XmlTvImporter _importer;
+    private readonly UrlVault _vault;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, CancellationTokenSource> _running = new();
     private readonly Dictionary<string, EpgData> _data = new();
@@ -17,8 +18,9 @@ public sealed class EpgStore
     private List<EpgMapping> _mappings = new();
     private bool _loaded;
 
-    public EpgStore(string dataDirectory, XmlTvImporter? importer = null)
+    public EpgStore(string dataDirectory, XmlTvImporter? importer = null, UrlVault? vault = null)
     {
+        _vault = vault ?? UrlVault.Default;
         _dir = Path.Combine(dataDirectory, "epg");
         _importer = importer ?? new XmlTvImporter();
     }
@@ -46,7 +48,9 @@ public sealed class EpgStore
             if (_loaded) return;
             await Task.Run(() =>
             {
+                _vault.Migrate(Path.Combine(_dir, "sources.json"));
                 var state = Read<State>("sources.json") ?? new State();
+                foreach (var s in state.Sources.Where(s => ProtectedUrl.IsLocked(s.Location))) s.LastResult = ProtectedUrl.Help;
                 var mappings = Read<List<EpgMapping>>("mappings.json") ?? new();
                 var data = new Dictionary<string, EpgData>();
                 foreach (var s in state.Sources)
@@ -54,9 +58,16 @@ public sealed class EpgStore
                     try
                     {
                         if (!File.Exists(Cache(s.Id))) continue;
-                        using var f = File.OpenRead(Cache(s.Id));
-                        using var z = new GZipStream(f, CompressionMode.Decompress);
-                        data[s.Id] = JsonSerializer.Deserialize<EpgData>(z)!;
+                        EpgData saved;
+                        using (var f = File.OpenRead(Cache(s.Id)))
+                        using (var z = new GZipStream(f, CompressionMode.Decompress))
+                            saved = JsonSerializer.Deserialize<EpgData>(z)!;
+                        if (saved.Channels.Any(c => ProtectedUrl.IsSensitive(c.Icon) || ProtectedUrl.IsSensitive(c.Url)))
+                        {
+                            try { RewriteCache(s.Id, saved); }        // a cache from before addresses were protected
+                            catch { /* kept as it was; the next start or refresh tries again */ }
+                        }
+                        data[s.Id] = Map(saved, _vault.Unprotect);
                     }
                     catch { s.LastResult = "The saved guide was damaged. Refresh this source."; s.Fingerprint = null; }
                 }
@@ -67,9 +78,21 @@ public sealed class EpgStore
         finally { _gate.Release(); }
     }
 
+    private static EpgData Map(EpgData data, Func<string?, string?> change) =>
+        data with { Channels = data.Channels.Select(c => c with { Icon = change(c.Icon), Url = change(c.Url) }).ToList() };
+
+    private void RewriteCache(string id, EpgData data)
+    {
+        var temp = Cache(id) + ".tmp";
+        using (var f = File.Create(temp))
+        using (var z = new GZipStream(f, CompressionLevel.Fastest))
+            JsonSerializer.Serialize(z, Map(data, _vault.Protect));
+        File.Move(temp, Cache(id), true);
+    }
+
     private T? Read<T>(string name) where T : class
     {
-        try { using var d = SafeJsonFile.ReadFirstValid(Path.Combine(_dir, name)); return d?.Deserialize<T>(); }
+        try { using var d = SafeJsonFile.ReadFirstValid(Path.Combine(_dir, name), _vault); return d?.Deserialize<T>(); }
         catch (JsonException) { return null; }
     }
 
@@ -79,7 +102,9 @@ public sealed class EpgStore
         try
         {
             string json; lock (_data) json = JsonSerializer.Serialize(value());
-            await SafeJsonFile.WriteAtomicAsync(Path.Combine(_dir, name), json).ConfigureAwait(false);
+            var path = Path.Combine(_dir, name);
+            await SafeJsonFile.WriteAtomicAsync(path, _vault.Seal(json)).ConfigureAwait(false);
+            _vault.Migrate(path);
         }
         finally { _gate.Release(); }
         Changed?.Invoke();
@@ -151,7 +176,7 @@ public sealed class EpgStore
                 var temp = Cache(id) + ".tmp";
                 await using (var f = File.Create(temp))
                 await using (var z = new GZipStream(f, CompressionLevel.Fastest))
-                    await JsonSerializer.SerializeAsync(z, data, cancellationToken: cancel.Token).ConfigureAwait(false);
+                    await JsonSerializer.SerializeAsync(z, Map(data, _vault.Protect), cancellationToken: cancel.Token).ConfigureAwait(false);
                 lock (_data)
                 {
                     cancel.Token.ThrowIfCancellationRequested();

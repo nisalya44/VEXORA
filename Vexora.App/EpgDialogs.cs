@@ -83,7 +83,7 @@ public sealed class EpgSourcesWindow : Window
 
     private void Edit(EpgSource? source, string location)
     {
-        bool remote = source?.IsRemote ?? true;
+        bool remote = source == null || source.IsRemote || ProtectedUrl.IsLocked(source.Location);
         var name = new TextBox { Text = source?.Name ?? "My guide", MaxLength = 80 };
         var url = new TextBox { MaxLength = 2000 };
         var hours = new TextBox { Text = (source?.RefreshHours ?? 0).ToString(), MaxLength = 3 };
@@ -101,7 +101,7 @@ public sealed class EpgSourcesWindow : Window
         var target = url.Text.Trim().Length > 0 ? url.Text.Trim() : location;
         Run(async () =>
         {
-            if (remote) XmlTvImporter.Validate(target);
+            if (remote && !ProtectedUrl.IsLocked(target)) XmlTvImporter.Validate(target);
             int.TryParse(hours.Text, out var h);
             await _store.PutSourceAsync(source?.Id, name.Text.Trim().Length > 0 ? name.Text.Trim() : "Guide", target, source?.Enabled ?? true, remote ? h : 0);
         });
