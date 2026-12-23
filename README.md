@@ -336,3 +336,10 @@ Open it with **Audio > Audio Mixer...**.
 ## Movie & TV recognition (Phase 7L, core only)
 
 Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.
+
+## Online movie and TV details (Phase 7O, core)
+In Movies and TV Shows, select a title and choose **Search online**. You need your own TMDb API Read Access Token (themoviedb.org > Settings > API); it is stored encrypted with Windows DPAPI. Nothing is requested until you search. Matches and posters are cached locally and work offline.
+
+Limits: no backdrops, season or episode details, or artwork refresh yet. A renamed movie file needs matching again. No TMDb logo yet.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
