@@ -335,11 +335,16 @@ Open it with **Audio > Audio Mixer...**.
 
 ## Movie & TV recognition (Phase 7L, core only)
 
-Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.
+Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork is not used as a poster. Online details from TMDb are described under Phase 7O below.
 
 ## Online movie and TV details (Phase 7O, core)
 In Movies and TV Shows, select a title and choose **Search online**. No key is needed: requests go through the proxy in `tmdb-proxy/`, which holds the token. Maintainers deploy it with `npx wrangler deploy`, store the token with `npx wrangler secret put TMDB_TOKEN`, and set `TmdbClient.Proxy`. Nothing is requested until you search. Matches and posters are cached locally and work offline.
 
-Limits: no backdrops, season or episode details, or artwork refresh yet. A renamed movie file needs matching again. No TMDb logo yet.
+Limits: no backdrops, season or episode details, or artwork refresh yet. A renamed movie file needs matching again.
+
+## TMDb attribution
+Online movie and TV details and posters come from the TMDB API. The notice and logo are shown under **Help > About VEXORA**.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Website: https://www.themoviedb.org

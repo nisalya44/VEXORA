@@ -49,7 +49,7 @@ public sealed partial class MoviesTvWindow
     private void ShowOnline()
     {
         if (Selected is not { } t || !new OnlineMatchStore(_data).Load().TryGetValue(Key(t), out var m)) return;
-        _details.Text = $"{m.Title} ({m.Date})\nTMDb {m.Rating:0.0}/10\n{m.Extra}\n\n{m.Overview}\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB.";
+        _details.Text = $"{m.Title} ({m.Date})\nTMDb {m.Rating:0.0}/10\n{m.Extra}\n\n{m.Overview}";
         var art = m.Poster is null ? null : Path.Combine(_data, "tmdb-art", m.Poster.TrimStart('/'));
         if (!File.Exists(art)) return;
         try
