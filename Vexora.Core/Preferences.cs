@@ -80,6 +80,8 @@ public sealed class PlaybackSettings
     public int ControlsHideSeconds { get; set; } = ControlBarRules.DefaultSeconds;
     /// <summary>Show a small picture above the timeline while pointing at it.</summary>
     public bool SeekPreview { get; set; } = true;
+    /// <summary>A single click on the video plays or pauses it.</summary>
+    public bool ClickToPause { get; set; } = true;
     /// <summary>Phase 7D. Real-time visualizer for audio-only files.</summary>
     public bool VisualizerEnabled { get; set; } = true;
     public VisualizerStyle VisualizerStyle { get; set; }

@@ -914,6 +914,9 @@ public partial class MainWindow : Window
     private void VideoClick(object s, MouseButtonEventArgs e)
     {
         Overlay.Focus(); Keyboard.Focus(Overlay);          // keyboard shortcuts keep working after a click on the video
+        // The first click of a double-click has already paused, so the second one undoes it before going full screen.
+        if (e.ClickCount <= 2 && _settings.Current.Playback.ClickToPause && _vm.HasLoadedMedia && AudioStage.Visibility != Visibility.Visible)
+            _vm.PlayPauseCommand.Execute(null);
         if (e.ClickCount == 2) ToggleFullscreen();
     }
 
