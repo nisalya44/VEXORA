@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         _vm.Opened += _lib.Record;
         _vm.Opened += _ => _shotWin?.CurrentMediaChanged();           // keeps the "Current media" view in step with what plays
         _vm.ConfirmResume = AskResume;
+        _vm.SubtitleSearchRequested += FindSubtitles;
         RebuildShortcuts();
         StartShotButtonWatch();
         ApplyScale();
