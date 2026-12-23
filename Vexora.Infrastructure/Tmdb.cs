@@ -25,6 +25,11 @@ public sealed class TmdbClient
 
     public async Task<IReadOnlyList<OnlineMatch>> Search(string query, bool tv, int? year, CancellationToken ct = default)
     {
+        // The proxy rejects control characters, queries over 200 characters and implausible years.
+        query = new string(query.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        if (query.Length > 200) query = query[..(char.IsHighSurrogate(query[199]) ? 199 : 200)];
+        if (query.Length == 0) return [];
+        if (year < 1870 || year > DateTime.UtcNow.Year + 10) year = null;
         var url = $"search/{(tv ? "tv" : "movie")}?include_adult=false&query={Uri.EscapeDataString(query)}";
         if (year is { } y) url += $"&{(tv ? "first_air_date_year" : "year")}={y}";
         using var doc = await Get(url, ct);
@@ -57,7 +62,8 @@ public sealed class TmdbClient
             File.Move(file + ".tmp", file, true);
             return file;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException) { return null; }
+        catch (Exception ex) when (ex is HttpRequestException or IOException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested) { return null; }
     }
 
     private async Task<JsonDocument> Get(string path, CancellationToken ct)
@@ -69,6 +75,7 @@ public sealed class TmdbClient
             using var response = await _http.SendAsync(request, ct);
             if ((int)response.StatusCode == 401) throw new TmdbException("Online lookup is not authorised.");
             if ((int)response.StatusCode == 429) throw new TmdbException("TMDb is busy. Try again shortly.");
+            if ((int)response.StatusCode >= 500) throw new TmdbException("TMDb is temporarily unavailable. Try again later.");
             if (!response.IsSuccessStatusCode) throw new TmdbException("TMDb request failed.");
             return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         }

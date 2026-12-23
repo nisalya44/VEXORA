@@ -21,6 +21,31 @@ public class TmdbTests
     public async Task Failures_are_safe(HttpStatusCode code, string body)
         => await Assert.ThrowsAsync<TmdbException>(() => new TmdbClient("secret", new Fake(code, body)).Search("x", true, null));
 
+    private sealed class Capture(Func<HttpResponseMessage> reply) : HttpMessageHandler
+    {
+        public Uri? Last;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c)
+        { Last = r.RequestUri; return Task.FromResult(reply()); }
+    }
+
+    [Theory] [InlineData(HttpStatusCode.TooManyRequests, "busy")] [InlineData(HttpStatusCode.BadGateway, "temporarily")] [InlineData(HttpStatusCode.GatewayTimeout, "temporarily")]
+    public async Task Proxy_errors_have_clear_messages(HttpStatusCode code, string expected)
+        => Assert.Contains(expected, (await Assert.ThrowsAsync<TmdbException>(() => new TmdbClient("", new Fake(code, "")).Search("x", false, null))).Message);
+
+    [Fact] public async Task Search_input_fits_proxy_rules()
+    {
+        var handler = new Capture(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"results\":[]}") });
+        var client = new TmdbClient("", handler);
+        await client.Search(new string('a', 300), false, 1200);
+        Assert.EndsWith("query=" + new string('a', 200), handler.Last!.Query);
+    }
+
+    [Fact] public async Task Poster_timeout_returns_null()
+    {
+        var client = new TmdbClient("", new Capture(() => throw new TaskCanceledException()));
+        Assert.Null(await client.Poster("/a.jpg", Directory.CreateTempSubdirectory().FullName));
+    }
+
     [Fact] public void Matches_persist_and_clear()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;

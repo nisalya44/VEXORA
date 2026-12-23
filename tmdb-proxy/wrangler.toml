@@ -1,0 +1,39 @@
+name = "vexora-tmdb"            # must match the deployed Worker
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Cache TmdbUpstream only. The default entrypoint must run for every request.
+[cache]
+enabled = true
+
+[exports.default]
+type = "worker"
+[exports.default.cache]
+enabled = false
+
+[exports.TmdbUpstream]
+type = "worker"
+[exports.TmdbUpstream.cache]
+enabled = true
+
+# namespace_id must be unique within your Cloudflare account.
+[[ratelimits]]
+name = "SEARCH_LIMITER"
+namespace_id = "7001"
+[ratelimits.simple]
+limit = 30
+period = 60
+
+[[ratelimits]]
+name = "DETAILS_LIMITER"
+namespace_id = "7002"
+[ratelimits.simple]
+limit = 60
+period = 60
+
+# Invocation logs record full URLs (search text), so they are off.
+[observability.logs]
+enabled = true
+invocation_logs = false
