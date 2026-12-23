@@ -36,6 +36,8 @@ public partial class MainWindow : Window
 
     public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
+        Loaded += (_, _) => WatchWelcome();
+        Closed += (_, _) => _welcomeTimer.Stop();
         _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video, () => settings.Current.AudioMixer);
         InitializeComponent();
         _settings = settings;
@@ -1438,5 +1440,5 @@ public partial class MainWindow : Window
     }
 
     private void Quit(object s, RoutedEventArgs e) => Close();
-    private void About(object s, RoutedEventArgs e) => MessageBox.Show(this, $"VEXORA {AppInfo.Version}\nPowered by {AppInfo.EngineVersion}", "About VEXORA");
+    private void About(object s, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
 }
