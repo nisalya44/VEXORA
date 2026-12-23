@@ -243,3 +243,19 @@ VEXORA encrypts network addresses with Windows DPAPI (current user) before savin
 - Encryption at rest does not make HTTP or RTSP connections secure. They can still be read on the network.
 - Programs running under your Windows account can decrypt the data. Addresses are also in memory while VEXORA runs, and are passed to LibVLC.
 - Overwritten plain text may still be recoverable from the disk, and copies in Windows backups or cloud sync are not changed.
+
+## Mouse wheel and VLC-style shortcuts
+**Preferences > Playback** sets each wheel axis over the video and control bar: Ignore, Volume, Position or Position reversed. Default: up/down = volume, left/right = position.
+
+| Key | Action |
+|---|---|
+| ] / [ / = | Faster / slower / normal speed |
+| Ctrl+Shift+Right / Left | Jump 1 minute |
+| E | Next frame |
+| T | Show position |
+| R / L | Shuffle / repeat mode |
+| Shift+A | Next audio device |
+| Shift+V | Previous subtitle track |
+| A / Shift+C / Z | Cycle aspect ratio / crop / zoom |
+| D | Deinterlace on / off |
+| Ctrl+Q | Quit |

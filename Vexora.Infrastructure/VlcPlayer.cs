@@ -129,6 +129,7 @@ public sealed class VlcPlayer : IPlayer
         }
     }
 
+    public void NextFrame() => Native.NextFrame();
     public void TogglePause() => Native.Pause();
     public void Stop() => Native.Stop();
     public bool AddSubtitle(string path) => Native.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, true);
