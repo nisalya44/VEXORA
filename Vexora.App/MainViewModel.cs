@@ -524,6 +524,7 @@ public partial class MainViewModel : ObservableObject
 
         // State of the file that is about to play. Reset in one place so nothing of the previous file leaks into this one.
         _playingPath = norm; _playingFile = plan.File;
+        PlayingChanged?.Invoke(norm);
         _suppressedPath = null; _completedFlag = false; _naturalProgress = false;
         _seekCheckpointDue = 0; _lastUserSeekTick = _startTick;
         _lastCpPath = null; _lastCpTimeMs = -1; _lastTimeMs = 0; _lastLenMs = 0;
@@ -552,6 +553,7 @@ public partial class MainViewModel : ObservableObject
         Selected = item;
         Status = "Connecting to " + item.Name + "...";
         Opened?.Invoke(item.Path);
+        PlayingChanged?.Invoke("");
         try { _player.PlayStream(item.Path); }
         catch { OnStreamFailed(); return; }                  // the exception text could contain the address, so it is not shown
         _apply = true;
@@ -621,7 +623,20 @@ public partial class MainViewModel : ObservableObject
         else if (_player.Time > 0 && _player.Position < 0.999f) _player.TogglePause();
         else Start(Math.Max(_index, 0), ResumeIntent.Policy);
     }
-    [RelayCommand] private void ToggleSubtitles() => Status = _player.ToggleSubtitles();
+    /// <summary>Raised when CC is pressed on a local file that has no subtitle track at all.</summary>
+    public event Action<string>? SubtitleSearchRequested;
+    /// <summary>Raised with the new path whenever another local file or a stream starts.</summary>
+    public event Action<string>? PlayingChanged;
+
+    [RelayCommand] private void ToggleSubtitles()
+    {
+        if ((_player.IsPlaying || _player.Length > 0) && !_player.SubtitleTracks.Any(t => t.Id >= 0))
+        {
+            if (StreamLoaded) { Status = "No subtitle tracks (online search works with local video files only)"; return; }
+            if (_playingPath is { } path && SubtitleSearchRequested != null) { SubtitleSearchRequested(path); return; }
+        }
+        Status = _player.ToggleSubtitles();
+    }
     [RelayCommand] private void Stop()
     {
         if (StreamLoaded)

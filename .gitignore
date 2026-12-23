@@ -5,3 +5,6 @@ publish/
 *.user
 *.log
 *.zip
+
+# app API key, never commit
+Vexora.App/*.key

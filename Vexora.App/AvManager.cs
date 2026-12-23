@@ -214,11 +214,12 @@ public partial class AvManager : ObservableObject
         SelectSubtitle(next.Id);
         Status = next.Id < 0 ? "Subtitles off" : "Subtitles: " + next.Name;
     }
-    public void AddSubtitleFile(string path)
+    public bool AddSubtitleFile(string path)
     {
         bool ok = _player.AddSubtitle(path);
         Status = ok ? "Subtitle added" : "Play a video first";
         if (ok) { _external.Add(path); _trackTimer.Stop(); _trackTimer.Start(); }
+        return ok;
     }
 
     // ---------- equalizer ----------

@@ -119,6 +119,9 @@ public partial class PreferencesWindow : Window
         _vm.ShortcutMessage = "All shortcuts restored to their defaults."; _vm.ShortcutMessageIsError = false;
     }
 
+    private void SubtitleKeysClick(object sender, RoutedEventArgs e) =>
+        new SubtitleKeysWindow(new Vexora.Infrastructure.SubtitleKeyStore(((PreferencesViewModel)DataContext).DataFolder)) { Owner = this }.ShowDialog();
+
     private void ResetAllClick(object sender, RoutedEventArgs e)
     {
         if (!Confirm("Reset ALL preferences to their defaults?\n\n" +
