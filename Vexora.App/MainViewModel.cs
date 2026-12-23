@@ -142,6 +142,7 @@ public partial class MainViewModel : ObservableObject
         _player = player;
         _settings = settings;
         ApplyDefaults(initial: true);
+        _player.ExtraLoud = settings.Current.Session.ExtraLoud;
         settings.Changed += OnSettingsChanged;
         var ui = Dispatcher.CurrentDispatcher;
         // VLC raises events on its own thread; hop to the UI thread.
@@ -194,7 +195,9 @@ public partial class MainViewModel : ObservableObject
         var pb = Pb;
         // At startup the defaults become the current values. Later they only change when the default itself was edited,
         // so a volume or speed the user picked with the player controls is never overridden by unrelated preference changes.
-        if (initial || pb.DefaultVolume != _appliedDefaultVolume) Volume = pb.DefaultVolume;
+        // At startup the last chosen volume wins; editing the default later still applies it.
+        if (initial) Volume = _settings.Current.Session.Volume ?? pb.DefaultVolume;
+        else if (pb.DefaultVolume != _appliedDefaultVolume) Volume = pb.DefaultVolume;
         if (initial || pb.DefaultSpeed != _appliedDefaultSpeed) Speed = pb.DefaultSpeed;
         _appliedDefaultVolume = pb.DefaultVolume;
         _appliedDefaultSpeed = pb.DefaultSpeed;
@@ -448,7 +451,35 @@ public partial class MainViewModel : ObservableObject
     public void Shutdown() { _timer.Stop(); _uiTimer.Stop(); _settings.Changed -= OnSettingsChanged; }
 
     public string Clock => StreamLoaded && DurationMs <= 0 ? $"{Format(_stream.Active ? _player.Time : 0)} / --:--" : $"{Format(_player.Time)} / {Format(_player.Length)}";
-    public int Volume { get => _volume; set { SetProperty(ref _volume, value); _player.Volume = value; } }
+    public int Volume
+    {
+        get => _volume;
+        set
+        {
+            value = VolumeBoost.Clamp(value);
+            bool wasBoosted = IsBoosted;
+            _player.Volume = value;
+            if (!SetProperty(ref _volume, value)) return;
+            OnPropertyChanged(nameof(IsBoosted)); OnPropertyChanged(nameof(IsHighBoost));
+            if (IsBoosted && !wasBoosted) Status = VolumeBoost.Describe(value);
+            if (_settings.Current.Session.Volume != value) { _settings.Current.Session.Volume = value; _settings.Save(); }
+        }
+    }
+    public bool ExtraLoud
+    {
+        get => _settings.Current.Session.ExtraLoud;
+        set
+        {
+            if (_settings.Current.Session.ExtraLoud == value) return;
+            _settings.Current.Session.ExtraLoud = value;
+            _player.ExtraLoud = value;
+            _settings.Save();
+            OnPropertyChanged();
+            Status = value ? "Extra Loud on: much louder, more distortion. Turn down if the speakers crackle" : "Extra Loud off";
+        }
+    }
+    public bool IsBoosted => _volume > VolumeBoost.Nominal;
+    public bool IsHighBoost => _volume > 200;
     public double Speed { get => _speed; set { SetProperty(ref _speed, value); _player.Rate = (float)value; } }
     private static string Format(long ms) => TimeFormat.Format(ms);   // hours keep counting past 24: 25:15:30, never wraps
     public static string FormatTime(long ms) => Format(ms);
@@ -680,7 +711,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand] private void Next() => GoNext(false);
     [RelayCommand] private void Previous() => Start((Selected == null ? 0 : Playlist.IndexOf(Selected)) - 1);
     [RelayCommand] private void Mute() => _player.Mute = !_player.Mute;
-    [RelayCommand] private void VolumeStep(string d) { Volume = Math.Clamp(Volume + int.Parse(d), 0, 100); Status = "Volume " + Volume + "%"; }
+    [RelayCommand] private void VolumeStep(string d) { Volume += int.Parse(d); Status = VolumeBoost.Describe(Volume); }
     [RelayCommand] private void SetSpeed(string s) => Speed = double.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
     [RelayCommand] private void TogglePlaylist() => ShowPlaylist = !ShowPlaylist;
     [RelayCommand] private void SeekForward() => SeekBy(Pb.SeekForwardSeconds);

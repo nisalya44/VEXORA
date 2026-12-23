@@ -137,7 +137,21 @@
       </ComboBox>
       <Button x:Name="SubBtn" Style="{StaticResource IconButton}" Command="{Binding ToggleSubtitlesCommand}" ToolTip="Subtitles on / off"><TextBlock Text="CC" FontWeight="Bold" FontSize="12"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding MuteCommand}" ToolTip="Mute"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoVolume}"/></Button>
-      <Slider Width="96" Maximum="100" Value="{Binding Volume}" VerticalAlignment="Center" Margin="2,0,10,0"/>
+      <Grid Width="140" VerticalAlignment="Center" Margin="2,0,4,0">
+       <!-- Mark at 100%: thumb radius 6 + a quarter of the 128 px the thumb travels. -->
+       <Rectangle Width="2" Height="12" HorizontalAlignment="Left" Margin="37,0,0,0" Fill="{DynamicResource Muted}" IsHitTestVisible="False"/>
+       <Slider Maximum="400" Value="{Binding Volume}" SmallChange="5" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1" ToolTip="Volume 0-400%. The mark is 100% (normal); beyond it the audio is amplified and may distort."/>
+      </Grid>
+      <TextBlock Width="40" Margin="0,0,6,0" TextAlignment="Right" VerticalAlignment="Center" FontSize="12" Text="{Binding Volume, StringFormat={}{0}%}">
+       <TextBlock.Style><Style TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding IsBoosted}" Value="True"><Setter Property="Foreground" Value="#E8910C"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="ToolTip" Value="Boost is on: loud audio may distort"/></DataTrigger>
+         <DataTrigger Binding="{Binding IsHighBoost}" Value="True"><Setter Property="Foreground" Value="#FF4D55"/><Setter Property="ToolTip" Value="High boost: distortion is likely on loud audio. Protect your ears and speakers."/></DataTrigger>
+        </Style.Triggers>
+       </Style></TextBlock.Style>
+      </TextBlock>
+      <TextBlock Text="Extra Loud" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/><CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ExtraLoud}" Focusable="False" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.Name="Extra Loud" ToolTip="Extra loudness for small speakers. Changes the tone and can distort."/>
       <Button x:Name="ShotBtn" Style="{StaticResource IconButton}" Click="CaptureScreenshot" ToolTip="Capture screenshot"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoCamera}"/></Button>
       <Button x:Name="BmBtn" Style="{StaticResource IconButton}" Click="AddBookmark" ToolTip="Add bookmark"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoBookmark}"/></Button>
       <Button Style="{StaticResource IconButton}" Command="{Binding TogglePlaylistCommand}" ToolTip="Playlist"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}"/></Button>

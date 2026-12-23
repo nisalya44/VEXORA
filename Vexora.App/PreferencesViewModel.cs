@@ -167,6 +167,7 @@ public partial class PreferencesViewModel : ObservableObject, IDisposable
         set { if (value >= 0 && value < PlaybackSettings.SpeedChoices.Length) Put(P.DefaultSpeed, PlaybackSettings.SpeedChoices[value], v => P.DefaultSpeed = v, "Playback"); OnPropertyChanged(); }
     }
     public bool AutoplayNext { get => P.AutoplayNext; set => Put(P.AutoplayNext, value, v => P.AutoplayNext = v, "Playback"); }
+    public int ControlsHideSeconds { get => P.ControlsHideSeconds; set => Put(P.ControlsHideSeconds, value, v => P.ControlsHideSeconds = v, "Playback"); }
     public bool AutoPlayOnOpen { get => P.AutoPlayOnOpen; set => Put(P.AutoPlayOnOpen, value, v => P.AutoPlayOnOpen = v, "Playback"); }
     public int ResumeMode { get => P.ResumeMode; set { Put(P.ResumeMode, value, v => P.ResumeMode = v, "Playback"); OnPropertyChanged(nameof(ResumeModeHelp)); } }
     public string ResumeModeHelp => P.ResumeMode switch
