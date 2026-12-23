@@ -118,20 +118,38 @@
   <Border x:Name="BottomBar" DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="{DynamicResource ControlPad}">
    <StackPanel>
     <app:TimelineBar x:Name="Timeline" Fraction="{Binding TimelinePosition, Mode=OneWay}" DurationMs="{Binding DurationMs, Mode=OneWay}"/>
-    <Grid Margin="0,6,0,0">
+    <Grid x:Name="ControlRow" Margin="0,6,0,0" SizeChanged="FitControls">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-     <StackPanel Orientation="Horizontal">
-      <Button Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="Previous"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPrev}"/></Button>
-      <Button x:Name="PlayBtn" Style="{StaticResource PlayButton}" Command="{Binding PlayPauseCommand}" ToolTip="Play / Pause"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPlayPause}"/></Button>
-      <Button Style="{StaticResource IconButton}" Command="{Binding StopCommand}" ToolTip="Stop"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoStop}"/></Button>
-      <Button Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="Next"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoNext}"/></Button>
+     <StackPanel x:Name="LeftKeys" Orientation="Horizontal">
+      <Button x:Name="PlayBtn" Style="{StaticResource PlayButton}" Margin="0,0,10,0" Command="{Binding PlayPauseCommand}" ToolTip="Play / Pause" AutomationProperties.Name="Play or pause"><Path x:Name="PlayIcon" Style="{StaticResource Ico}" Data="{StaticResource IcoPlay}"/></Button>
+      <Border Style="{StaticResource ButtonGroup}">
+       <StackPanel Orientation="Horizontal">
+        <Button Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="Previous"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoPrev}"/></Button>
+        <Button Style="{StaticResource IconButton}" Command="{Binding StopCommand}" ToolTip="Stop"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoStop}"/></Button>
+        <Button Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="Next"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoNext}"/></Button>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource ButtonGroup}">
+       <StackPanel Orientation="Horizontal">
+        <Button x:Name="FsBtn" Style="{StaticResource IconButton}" Click="Fullscreen" ToolTip="Fullscreen"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>
+        <Button Style="{StaticResource IconButton}" Click="ShowAdjustments" ToolTip="Video effects (equalizer for music)" AutomationProperties.Name="Effects and equalizer"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE9E9;"/></Button>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource ButtonGroup}">
+       <StackPanel Orientation="Horizontal">
+        <Button Style="{StaticResource IconButton}" Command="{Binding TogglePlaylistCommand}" ToolTip="Playlist"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}"/></Button>
+        <Button Style="{StaticResource IconButton}" Command="{Binding Manager.CycleRepeatCommand}" ToolTip="Repeat: off / all / one" AutomationProperties.Name="Repeat: off / all / one"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE8EE;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Text}"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Repeat}" Value="1"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger><DataTrigger Binding="{Binding Manager.Repeat}" Value="2"><Setter Property="Foreground" Value="{DynamicResource Accent}"/><Setter Property="Text" Value="&#xE8ED;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button>
+        <Button Style="{StaticResource IconButton}" Command="{Binding Manager.ToggleShuffleCommand}" ToolTip="Shuffle" AutomationProperties.Name="Shuffle"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE8B1;"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Text}"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Shuffle}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Button>
+       </StackPanel>
+      </Border>
      </StackPanel>
-     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+     <StackPanel x:Name="TimeKeys" SizeChanged="FitControls" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
       <TextBlock Text="{Binding Clock, Mode=OneWay}" Foreground="{DynamicResource Text}" VerticalAlignment="Center" FontFamily="Consolas"/>
       <TextBlock x:Name="ChapterLabel" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="240" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
      </StackPanel>
      <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis"/>
-     <StackPanel Grid.Column="3" Orientation="Horizontal">
+     <StackPanel x:Name="RightKeys" Grid.Column="3" Orientation="Horizontal">
       <ComboBox Width="68" Height="30" VerticalAlignment="Center" Margin="0,0,6,0" SelectedItem="{Binding Speed}" ItemStringFormat="{}{0}x" ToolTip="Playback speed">
        <sys:Double>0.5</sys:Double><sys:Double>0.75</sys:Double><sys:Double>1</sys:Double><sys:Double>1.25</sys:Double><sys:Double>1.5</sys:Double><sys:Double>2</sys:Double>
       </ComboBox>
@@ -154,8 +172,6 @@
       <TextBlock Text="Extra Loud" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/><CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ExtraLoud}" Focusable="False" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.Name="Extra Loud" ToolTip="Extra loudness for small speakers. Changes the tone and can distort."/>
       <Button x:Name="ShotBtn" Style="{StaticResource IconButton}" Click="CaptureScreenshot" ToolTip="Capture screenshot"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoCamera}"/></Button>
       <Button x:Name="BmBtn" Style="{StaticResource IconButton}" Click="AddBookmark" ToolTip="Add bookmark"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoBookmark}"/></Button>
-      <Button Style="{StaticResource IconButton}" Command="{Binding TogglePlaylistCommand}" ToolTip="Playlist"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}"/></Button>
-      <Button x:Name="FsBtn" Style="{StaticResource IconButton}" Click="Fullscreen" ToolTip="Fullscreen"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>
      </StackPanel>
     </Grid>
    </StackPanel>

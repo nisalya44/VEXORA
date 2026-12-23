@@ -180,6 +180,8 @@ public partial class PreferencesViewModel : ObservableObject, IDisposable
     public bool KeepResumeOnStop { get => P.KeepResumeOnStop; set => Put(P.KeepResumeOnStop, value, v => P.KeepResumeOnStop = v, "Playback"); }
     public int SeekForward { get => P.SeekForwardSeconds; set => Put(P.SeekForwardSeconds, value, v => P.SeekForwardSeconds = v, "Playback"); }
     public int SeekBackward { get => P.SeekBackwardSeconds; set => Put(P.SeekBackwardSeconds, value, v => P.SeekBackwardSeconds = v, "Playback"); }
+    public int ShortSeekForward { get => P.ShortSeekForwardSeconds; set => Put(P.ShortSeekForwardSeconds, value, v => P.ShortSeekForwardSeconds = v, "Playback"); }
+    public int ShortSeekBackward { get => P.ShortSeekBackwardSeconds; set => Put(P.ShortSeekBackwardSeconds, value, v => P.ShortSeekBackwardSeconds = v, "Playback"); }
 
     // ---- Library ----
     public bool IncludeSubfolders { get => L.IncludeSubfolders; set => Put(L.IncludeSubfolders, value, v => L.IncludeSubfolders = v, "Library"); }

@@ -91,6 +91,9 @@ public sealed class PlaybackSettings
     public bool KeepResumeOnStop { get; set; }
     public int SeekForwardSeconds { get; set; } = 10;
     public int SeekBackwardSeconds { get; set; } = 10;
+    /// <summary>The shorter jump (Shift+arrows).</summary>
+    public int ShortSeekForwardSeconds { get; set; } = 5;
+    public int ShortSeekBackwardSeconds { get; set; } = 5;
 
     public PlaybackSettings Sanitize()
     {
@@ -104,6 +107,8 @@ public sealed class PlaybackSettings
         CompletionPercent = ResumeRules.ClampPercent(CompletionPercent);
         SeekForwardSeconds = Math.Clamp(SeekForwardSeconds, 1, 300);
         SeekBackwardSeconds = Math.Clamp(SeekBackwardSeconds, 1, 300);
+        ShortSeekForwardSeconds = Math.Clamp(ShortSeekForwardSeconds, 1, 300);
+        ShortSeekBackwardSeconds = Math.Clamp(ShortSeekBackwardSeconds, 1, 300);
         return this;
     }
 }
@@ -216,6 +221,8 @@ public static class ShortcutActions
         // Ctrl+Alt+S was the suggestion, but ShortcutGesture rejects Alt combinations on purpose, so the manager uses Ctrl+Shift+G (G for gallery).
         new("ScreenshotManager", "Open Screenshot Manager", "Video", "Ctrl+Shift+G"),
         new("ToggleControls", "Hide / show the control bar", "Video", "C"),
+        new("SeekForwardShort", "Seek forward (short)", "Playback", "Shift+Right"),
+        new("SeekBackwardShort", "Seek backward (short)", "Playback", "Shift+Left"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);

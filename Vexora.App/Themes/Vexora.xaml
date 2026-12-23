@@ -15,6 +15,8 @@
  <app:DurationConverter x:Key="Duration"/><app:ShortDateConverter x:Key="ShortDate"/>
 
  <Geometry x:Key="IcoPlayPause">M3,2.5 L9,8 L3,13.5 Z M11,2.5 H13.5 V13.5 H11 Z</Geometry>
+ <Geometry x:Key="IcoPlay">M4,2.5 L13.5,8 L4,13.5 Z</Geometry>
+ <Geometry x:Key="IcoPause">M3.5,2.5 H6.5 V13.5 H3.5 Z M9.5,2.5 H12.5 V13.5 H9.5 Z</Geometry>
  <Geometry x:Key="IcoStop">M3.5,3.5 H12.5 V12.5 H3.5 Z</Geometry>
  <Geometry x:Key="IcoPrev">M3,3 H5 V13 H3 Z M13,3 V13 L6,8 Z</Geometry>
  <Geometry x:Key="IcoNext">M11,3 H13 V13 H11 Z M3,3 L10,8 L3,13 Z</Geometry>
@@ -58,7 +60,7 @@
   <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="Width" Value="{DynamicResource PlayBtnW}"/><Setter Property="Height" Value="{DynamicResource PlayBtnH}"/><Setter Property="Margin" Value="6,0"/>
   <Setter Property="Template"><Setter.Value>
    <ControlTemplate TargetType="Button">
-    <Border x:Name="Bd" CornerRadius="19" Background="{DynamicResource Accent}">
+    <Border x:Name="Bd" CornerRadius="10" Background="{DynamicResource Accent}">
      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
@@ -68,6 +70,11 @@
     </ControlTemplate.Triggers>
    </ControlTemplate>
   </Setter.Value></Setter>
+ </Style>
+
+ <Style x:Key="ButtonGroup" TargetType="Border">
+  <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="CornerRadius" Value="10"/><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="VerticalAlignment" Value="Center"/>
  </Style>
 
  <Style x:Key="PillButton" TargetType="Button">
