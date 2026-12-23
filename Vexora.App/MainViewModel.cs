@@ -450,7 +450,14 @@ public partial class MainViewModel : ObservableObject
 
     public void Shutdown() { _timer.Stop(); _uiTimer.Stop(); _settings.Changed -= OnSettingsChanged; }
 
-    public string Clock => StreamLoaded && DurationMs <= 0 ? $"{Format(_stream.Active ? _player.Time : 0)} / --:--" : $"{Format(_player.Time)} / {Format(_player.Length)}";
+    public string Clock => StreamLoaded && DurationMs <= 0 ? $"{Format(_stream.Active ? _player.Time : 0)} / --:--" : TimeFormat.Clock(_player.Time, _player.Length, Pb.ShowTimeLeft);
+    /// <summary>Clicking the time switches between the total length and the time left, and is remembered.</summary>
+    public void ToggleClock()
+    {
+        Pb.ShowTimeLeft = !Pb.ShowTimeLeft;
+        _settings.Save();
+        OnPropertyChanged(nameof(Clock));
+    }
     public int Volume
     {
         get => _volume;

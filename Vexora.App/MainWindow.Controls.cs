@@ -63,6 +63,8 @@ public partial class MainWindow
         RightKeys.Margin = new Thickness(0, wrap ? 6 : 0, 0, 0);
     }
 
+    private void ToggleClock(object s, System.Windows.Input.MouseButtonEventArgs e) => _vm.ToggleClock();
+
     private void ToggleControlBar()
     {
         if (_barHidden) ShowControlBar(); else HideControlBar(byKey: true);

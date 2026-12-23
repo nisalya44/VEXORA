@@ -17,6 +17,14 @@ public static class TimeFormat
         return string.Create(CultureInfo.InvariantCulture, $"{total / 3600:00}:{total / 60 % 60:00}:{total % 60:00}");
     }
 
+    /// <summary>"watched / total", or "watched / -left" when <paramref name="showLeft"/> is set.</summary>
+    public static string Clock(long timeMs, long lengthMs, bool showLeft)
+    {
+        // Counted in whole seconds, so watched + left always adds up to the total shown.
+        if (!showLeft || lengthMs <= 0) return $"{Format(timeMs)} / {Format(lengthMs)}";
+        return $"{Format(timeMs)} / -{Format((lengthMs / 1000 - Math.Max(0, timeMs) / 1000) * 1000)}";
+    }
+
     /// <summary>
     /// Accepts "HH:MM:SS", "MM:SS" or plain seconds. Minutes and seconds must be below 60 when hours are given (and seconds always).
     /// Rejects anything else (signs, decimals, letters, empty fields).
