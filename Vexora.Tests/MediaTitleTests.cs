@@ -51,3 +51,14 @@ public class MediaTitleTests
         File.Delete(file);
     }
 }
+
+public class TitleCorrectionTests
+{
+    [Fact]
+    public void Rejects_bad_numbers_and_accepts_good_ones()
+    {
+        Assert.Null(TitleCorrection.Create("a.mkv", TitleKind.Episode, "Show", "", "1", "x", ""));
+        Assert.Null(TitleCorrection.Create("a.mkv", TitleKind.Movie, "", "", "", "", ""));
+        Assert.Equal(2014, TitleCorrection.Create("a.mkv", TitleKind.Movie, "Film", "2014", "", "", "")!.Year);
+    }
+}

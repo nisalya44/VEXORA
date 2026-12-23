@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         _lib.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryViewModel.ViewMode)) Dispatcher.BeginInvoke(new Action(RestoreLibSelection), DispatcherPriority.Loaded); };
         RecentPanel.DataContext = _lib;
         _vm.Opened += path => { if (settings.Current.Playback.Engine.SaveRecentItems) _lib.Record(path); };
+        _dataDirectory = store.DataDirectory;
         var smart = new SmartPlaylistManager(store.DataDirectory, _mgr, _vm);
         _mgr.Smart = smart;
         _lib.RowsPublished += smart.Update;
@@ -281,6 +282,12 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- library and recent
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
+    private string _dataDirectory = "";
+    private void ShowMoviesTv(object s, RoutedEventArgs e)
+    {
+        if (_mgr.Smart is not { } smart) return;
+        new MoviesTvWindow(smart.Rows, _dataDirectory, path => _vm.PlayPath(path)) { Owner = this }.ShowDialog();
+    }
     private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }
     private void ShowContinue(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedItem = ContinueTab; }
 

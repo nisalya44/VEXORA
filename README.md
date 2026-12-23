@@ -322,4 +322,4 @@ Limitations:
 
 ## Movie & TV recognition (Phase 7L, core only)
 
-Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. Not yet connected to the Library UI, playback or Smart Playlists.
+Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Watched marking is manual; Smart Playlists and artwork are not connected.

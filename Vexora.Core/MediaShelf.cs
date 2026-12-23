@@ -35,3 +35,27 @@ public static class MediaShelf
             (e.Episodes ?? []).Any(n => !seen.Contains((e.Season, n))));
     }
 }
+
+public static class TitleCorrection
+{
+    /// <summary>Builds a manual correction from typed text, or null if any needed value is invalid.</summary>
+    public static ParsedTitle? Create(string path, TitleKind kind, string title, string year, string season, string episode, string episodeTitle)
+    {
+        title = title.Trim();
+        if (kind == TitleKind.Unmatched) return new(kind, path, title);
+        if (title.Length == 0) return null;
+        if (kind == TitleKind.Movie)
+        {
+            if (year.Trim().Length == 0) return new(kind, path, title);
+            return int.TryParse(year, out var y) && y is >= 1880 and <= 2100 ? new(kind, path, title, y) : null;
+        }
+        if (!int.TryParse(season, out var s) || s is < 0 or > 99) return null;
+        var numbers = new List<int>();
+        foreach (var part in episode.Split(','))
+        {
+            if (!int.TryParse(part, out var n) || n is < 0 or > 999) return null;
+            numbers.Add(n);
+        }
+        return new(kind, path, title, null, s, numbers.Distinct().Order().ToArray(), episodeTitle.Trim());
+    }
+}
