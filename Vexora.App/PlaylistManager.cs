@@ -100,6 +100,7 @@ public partial class PlaylistManager : ObservableObject
         Current = (pl.RestoreLastPlaylist ? Playlists.FirstOrDefault(p => p.Data.Id == st.SelectedId) : null) ?? Playlists[0];
         _loading = false;
         Fill(Current);
+        if (st.Playlists.Any(p => p.Paths.Any(ProtectedUrl.IsLocked))) _vm.Status = ProtectedUrl.Help;
     }
 
     partial void OnCurrentChanged(PlaylistEntry? value) { if (value == null || _loading) return; Fill(value); Save(); }
@@ -186,9 +187,12 @@ public partial class PlaylistManager : ObservableObject
         catch (Exception ex) { return "Import failed: " + ex.Message; }
     }
 
+    public bool HasNetworkEntries => _vm.Playlist.Any(m => m.IsNetwork);
+
     public string Export(string file)
     {
-        try { File.WriteAllText(file, M3u.Write(_vm.Playlist.Select(m => new M3uEntry(m.Path, m.Title))), new UTF8Encoding(false)); return "Exported " + _vm.Playlist.Count + " track(s)"; }
+        try { File.WriteAllText(file, M3u.Write(_vm.Playlist.Select(m => new M3uEntry(m.Path, m.Title))), new UTF8Encoding(false)); int locked = _vm.Playlist.Count(m => ProtectedUrl.IsLocked(m.Path));
+            return "Exported " + (_vm.Playlist.Count - locked) + " track(s)" + (locked > 0 ? $", {locked} locked address(es) left out" : ""); }
         catch (Exception ex) { return "Export failed: " + ex.Message; }
     }
 

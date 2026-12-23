@@ -72,23 +72,30 @@ public static class MediaSource
         public int GetHashCode(string s) => IsNetwork(s) ? StringComparer.Ordinal.GetHashCode(Key(s)) : StringComparer.OrdinalIgnoreCase.GetHashCode(s);
     }
 
-    /// <summary>The address without sign-in details, query or fragment: safe for tooltips, messages and saved screenshot records.</summary>
+    /// <summary>Server only, safe for tooltips and messages. Many providers put the user name, password or token in the path.</summary>
     public static string SafeLocation(string source)
     {
+        if (ProtectedUrl.IsLocked(source)) return ProtectedUrl.LockedName;
         if (!IsNetwork(source)) return source;
         var u = new Uri(source.Trim());
         string port = u.IsDefaultPort || u.Port < 0 ? "" : ":" + u.Port;
-        return $"{u.Scheme}://{u.Host}{port}{u.AbsolutePath}{(u.Query.Length > 0 ? "?…" : "")}";
+        return $"{u.Scheme}://{u.Host}{port}/…";
     }
 
-    /// <summary>A short readable name: the last part of the path and the host. Never includes sign-in details or the query.</summary>
+    private static readonly string[] MediaExtensions = { ".m3u8", ".m3u", ".mpd", ".ts", ".mp4", ".mkv", ".mp3", ".aac", ".flv", ".webm" };
+
+    /// <summary>A short readable name: a media file name and the host. A last path part that could be a token is left out.</summary>
     public static string DisplayName(string source)
     {
+        if (ProtectedUrl.IsLocked(source)) return ProtectedUrl.LockedName;
         if (!IsNetwork(source)) return Path.GetFileName(source);
         var u = new Uri(source.Trim());
         var last = u.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
         if (last == null) return u.Host;
         last = Uri.UnescapeDataString(last);
+        var stem = Path.GetFileNameWithoutExtension(last);
+        bool tokenLike = stem.Length >= 16 && stem.Any(char.IsDigit) && stem.Any(char.IsLetter) && !stem.Contains(' ');
+        if (tokenLike || !MediaExtensions.Contains(Path.GetExtension(last), StringComparer.OrdinalIgnoreCase)) return u.Host;
         if (last.Length > 60) last = last[..57] + "...";
         return Clean(last) + " (" + u.Host + ")";
     }

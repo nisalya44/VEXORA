@@ -5,7 +5,18 @@ namespace Vexora.Infrastructure;
 /// <summary>JSON persistence in %LocalAppData%\VEXORA. Writes go to a temp file first, then replace.</summary>
 public sealed class JsonLibraryStore : ILibraryStore
 {
-    private readonly string _dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VEXORA");
+    private readonly string _dir;
+    private readonly UrlVault _vault;
+
+    public JsonLibraryStore(string? directory = null, UrlVault? vault = null)
+    {
+        _dir = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VEXORA");
+        _vault = vault ?? UrlVault.Default;
+    }
+
+    /// <summary>The files that can hold network addresses.</summary>
+    private static bool Sensitive(string file) => file is "playlists.json" or "recent.json";
+
     public string DataDirectory => _dir;
     private readonly SemaphoreSlim _lock = new(1);
     private static readonly JsonSerializerOptions Opt = new() { WriteIndented = true };
@@ -13,13 +24,19 @@ public sealed class JsonLibraryStore : ILibraryStore
     private async Task<T> ReadAsync<T>(string file) where T : new()
     {
         var p = Path.Combine(_dir, file);
+        if (Sensitive(file))
+        {
+            await _lock.WaitAsync();
+            try { _vault.Migrate(p); }
+            finally { _lock.Release(); }
+        }
         foreach (var candidate in new[] { p, p + ".bak" }) // fall back to the last good copy if the main file is damaged
         {
             try
             {
                 if (!File.Exists(candidate)) continue;
-                await using var s = File.OpenRead(candidate);
-                var data = await JsonSerializer.DeserializeAsync<T>(s, Opt);
+                var json = await File.ReadAllTextAsync(candidate);
+                var data = JsonSerializer.Deserialize<T>(Sensitive(file) ? _vault.Open(json) : json, Opt);
                 if (data != null) return data;
             }
             catch { /* corrupted file: try the backup */ }
@@ -35,9 +52,11 @@ public sealed class JsonLibraryStore : ILibraryStore
             Directory.CreateDirectory(_dir);
             var p = Path.Combine(_dir, file);
             var tmp = p + ".tmp";
-            await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(data, Opt));
+            var json = JsonSerializer.Serialize(data, Opt);
+            await File.WriteAllTextAsync(tmp, Sensitive(file) ? _vault.Seal(json) : json);
             if (File.Exists(p) && IsValidJson(p)) File.Copy(p, p + ".bak", true); // keep the previous good version, but never replace it with a damaged file
             File.Move(tmp, p, true);
+            if (Sensitive(file)) _vault.Migrate(p);      // a plain copy that could not be converted earlier
         }
         catch { /* best effort: never crash the player over history */ }
         finally { _lock.Release(); }

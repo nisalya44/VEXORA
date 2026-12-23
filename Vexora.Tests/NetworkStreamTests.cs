@@ -58,7 +58,7 @@ public class MediaSourceTests
         Assert.True(item.IsNetwork);
         Assert.Equal("news live.m3u8 (example.com)", item.Name);
         Assert.Equal("HTTPS", item.Kind);
-        Assert.Equal("https://example.com/tv/news%20live.m3u8?…", item.Location);
+        Assert.Equal("https://example.com/…", item.Location);
         Assert.Equal("My channel", new MediaItem(url, "My channel").Name);
     }
 

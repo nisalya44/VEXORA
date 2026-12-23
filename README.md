@@ -221,6 +221,25 @@ This changes copies of media files. **Embedded Subtitle Tracks...** does one fil
 **Limitations**
 - DPAPI does not protect keys from other programs running under your Windows account.
 - TV guide, IPTV and network stream addresses may use plain HTTP, because many sources offer nothing else. The guide importer refuses HTTPS to HTTP redirects. Stream redirects are handled by LibVLC and are not checked by VEXORA.
-- IPTV and stream addresses that contain a user name or password are stored as you entered them, not encrypted.
+- Saved stream, IPTV and guide addresses are encrypted at rest (see Protected network addresses below).
 - The crash log (`vexora-error.log`) removes address paths, queries and common key formats, but cannot recognise every possible secret. File paths remain.
 - The subtitle check confirms the format, not that the text is correct or matches the video.
+
+## Protected network addresses (Phase 7C)
+
+VEXORA encrypts network addresses with Windows DPAPI (current user) before saving them, whether the secret is in the user name, path or query.
+
+**Encrypted:** stream addresses and their title keys in `playlists.json`; IPTV stream and logo addresses in `iptv-catalog.json`; guide feed addresses in `epg/sources.json`; channel links and icons in the guide cache; any address in `recent.json`; the `.bak` copies of these files.
+
+**Not encrypted:** local file paths, names, titles, groups, tags, programme listings, `settings.json` (it keeps local paths only), subtitle keys (encrypted separately), and M3U files you import or export.
+
+**Upgrading:** older plain addresses are encrypted the first time each store is opened (IPTV and guide data when first used). A damaged or leftover copy that contains addresses is encrypted whole as `*.dpapi`, not deleted. A catalogue saved by a newer VEXORA is left as it is. Older VEXORA versions cannot use protected addresses, so back up `%LocalAppData%\VEXORA` first if you may downgrade, and delete that backup afterwards.
+
+**Another Windows account or PC:** DPAPI data cannot be decrypted there. Affected entries show as locked and are kept unchanged. To restore them, use the original account. Otherwise add the stream again, refresh or re-import the IPTV playlist from its M3U file, or edit the guide source and enter its address. Export to M3U on the old account before moving. On re-import, favourites and custom names carry over to channels matched by TVG ID or channel number; other changed channels stay listed as locked, marked missing.
+
+**Export:** M3U files contain complete addresses, including passwords and tokens. VEXORA asks before writing them.
+
+**Limitations**
+- Encryption at rest does not make HTTP or RTSP connections secure. They can still be read on the network.
+- Programs running under your Windows account can decrypt the data. Addresses are also in memory while VEXORA runs, and are passed to LibVLC.
+- Overwritten plain text may still be recoverable from the disk, and copies in Windows backups or cloud sync are not changed.

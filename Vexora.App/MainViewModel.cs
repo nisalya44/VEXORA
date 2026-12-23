@@ -85,6 +85,7 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     public void OpenPath(string path, ResumeIntent intent)
     {
+        if (ProtectedUrl.IsLocked(path)) { Status = ProtectedUrl.Help; return; }
         if (MediaSource.IsNetwork(path)) { OpenStream(path, null); return; }
         if (!File.Exists(path)) { Status = "File not found: " + Path.GetFileName(path); return; }
         var plan = Plan(path, intent);
@@ -497,6 +498,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (i < 0 || i >= Playlist.Count) return;
         var item = Playlist[i];
+        if (ProtectedUrl.IsLocked(item.Path)) { Status = ProtectedUrl.Help; return; }
         if (item.IsNetwork) { Begin(i, new StartPlan(null, false, null)); return; }
         if (!File.Exists(item.Path)) { Status = "File not found: " + item.Name; return; }
         var plan = Plan(item.Path, intent);

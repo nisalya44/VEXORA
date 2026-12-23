@@ -9,10 +9,15 @@ public sealed class IptvStore
     public const int FormatVersion = 1;
     private readonly string _path;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly UrlVault _vault;
     private IptvCatalog? _catalog;
     private bool _readOnly;
 
-    public IptvStore(string directory) => _path = Path.Combine(directory, FileName);
+    public IptvStore(string directory, UrlVault? vault = null)
+    {
+        _path = Path.Combine(directory, FileName);
+        _vault = vault ?? UrlVault.Default;
+    }
 
     /// <summary>Why the last change could not be written to disk, or null.</summary>
     public string? SaveError { get; private set; }
@@ -21,7 +26,8 @@ public sealed class IptvStore
     {
         if (_catalog != null) return _catalog;
         var cat = new IptvCatalog();
-        using var doc = SafeJsonFile.ReadFirstValid(_path);
+        _vault.Migrate(_path);
+        using var doc = SafeJsonFile.ReadFirstValid(_path, _vault);
         if (doc?.RootElement is { ValueKind: JsonValueKind.Object } root)
         {
             // A newer VEXORA wrote this file: show what can be read, but never overwrite it.
@@ -54,7 +60,7 @@ public sealed class IptvStore
                 }
                 catch { skipped++; }
             }
-            if (skipped > 0) { try { File.Copy(_path, _path + ".corrupt", true); } catch { } }
+            if (skipped > 0) { try { File.Copy(_path, _path + ".corrupt", true); } catch { } _vault.Migrate(_path); }
         }
         return _catalog = cat;
     }
@@ -80,7 +86,8 @@ public sealed class IptvStore
                     try
                     {
                         if (_readOnly) throw new IOException("The catalogue was saved by a newer VEXORA.");
-                        await SafeJsonFile.WriteAtomicAsync(_path, JsonSerializer.Serialize(new { Version = FormatVersion, cat.Playlists })).ConfigureAwait(false);
+                        await SafeJsonFile.WriteAtomicAsync(_path, _vault.Seal(JsonSerializer.Serialize(new { Version = FormatVersion, cat.Playlists }))).ConfigureAwait(false);
+                        _vault.Migrate(_path);
                         cat.Dirty = false; SaveError = null;
                     }
                     catch (Exception ex) { SaveError = ex is IOException or UnauthorizedAccessException ? ex.Message : "The catalogue could not be saved."; }

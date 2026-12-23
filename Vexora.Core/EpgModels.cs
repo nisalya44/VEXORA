@@ -16,7 +16,7 @@ public sealed class EpgSource
     public int ProgrammeCount { get; set; }
 
     [JsonIgnore] public bool IsRemote => Location.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || Location.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-    [JsonIgnore] public string SafeLocation => !IsRemote ? Path.GetFileName(Location)
+    [JsonIgnore] public string SafeLocation => ProtectedUrl.IsLocked(Location) ? ProtectedUrl.LockedName : !IsRemote ? Path.GetFileName(Location)
         : Uri.TryCreate(Location, UriKind.Absolute, out var u) ? $"{u.Scheme}://{u.Host}/…" : "(invalid URL)";
     [JsonIgnore] public DateTime? NextRefreshUtc => IsRemote && Enabled && RefreshHours > 0 ? (LastAttemptUtc ?? DateTime.MinValue).AddHours(RefreshHours) : null;
 }

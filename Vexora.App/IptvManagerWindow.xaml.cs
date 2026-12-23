@@ -160,7 +160,8 @@ public partial class IptvManagerWindow : Window
                 throw new InvalidOperationException("That is an imported source file. Choose another name.");
             var entries = rows.Select(r => r.Channel.ToM3uEntry()).ToList();
             await Task.Run(() => File.WriteAllText(d.FileName, M3u.Write(entries), new UTF8Encoding(false)));
-            _vm.Status = $"Exported {entries.Count:N0} channel(s)";
+            int locked = entries.Count(x => ProtectedUrl.IsLocked(x.Source));
+            _vm.Status = $"Exported {entries.Count - locked:N0} channel(s)" + (locked > 0 ? $", {locked:N0} locked address(es) left out" : "");
         });
     }
 

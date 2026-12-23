@@ -27,7 +27,7 @@ public sealed class IptvChannel
     [JsonIgnore] public string DisplayTitle => CustomTitle ?? Title;
     [JsonIgnore] public string EffectiveGroup => CustomGroup ?? Group ?? Uncategorized;
     [JsonIgnore] public bool HasUserData => IsFavorite || CustomTitle != null || CustomGroup != null || Tags.Count > 0 || Hidden;
-    [JsonIgnore] public string Protocol => MediaSource.IsNetwork(Url) ? Url[..Url.IndexOf(':')].ToUpperInvariant() : "FILE";
+    [JsonIgnore] public string Protocol => ProtectedUrl.IsLocked(Url) ? "LOCKED" : MediaSource.IsNetwork(Url) ? Url[..Url.IndexOf(':')].ToUpperInvariant() : "FILE";
 
     /// <summary>Server only. Many providers put the user name and password in the URL path, so the path is never shown.</summary>
     [JsonIgnore]
@@ -35,6 +35,7 @@ public sealed class IptvChannel
     {
         get
         {
+            if (ProtectedUrl.IsLocked(Url)) return ProtectedUrl.LockedName;
             if (!MediaSource.IsNetwork(Url)) return Path.GetFileName(Url);
             var u = new Uri(Url.Trim());
             return $"{u.Scheme}://{u.Host}{(u.IsDefaultPort || u.Port < 0 ? "" : ":" + u.Port)}/…";
