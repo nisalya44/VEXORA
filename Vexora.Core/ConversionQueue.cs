@@ -390,23 +390,73 @@ public sealed class ConversionQueueService
     /// <summary>Queues a cover art change that writes a new "_cover" copy.</summary>
     public (ConversionJob? Job, string? Error) AddArtwork(string source, SourceProbe probe, ArtworkEdit edit, string folder)
     {
+        (ConversionJob? Job, string? Error) result;
+        lock (_gate)
+        {
+            result = QueueArtwork(source, probe, edit, folder);
+            if (result.Job != null) Save();
+        }
+        if (result.Job != null) Changed?.Invoke();
+        return result;
+    }
+
+    /// <summary>
+    /// Queues one independent artwork job per file that has a change, saving once. Files kept as they are
+    /// are left out; a file that cannot be queued is reported and does not stop the others.
+    /// </summary>
+    public (IReadOnlyList<ConversionJob> Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddArtworkBatch(
+        IEnumerable<ArtworkBatchItem> items, ArtworkBatchOperation common, ArtworkChoice? shared, string folder)
+    {
+        var added = new List<ConversionJob>();
+        var rejected = new List<(string, string)>();
+        var images = new Dictionary<string, ArtworkImage?>(StringComparer.Ordinal);   // each image is read once
+        lock (_gate)
+        {
+            foreach (var item in items)
+            {
+                try
+                {
+                    var plan = item.Plan(common, shared);
+                    if (plan.Problem != null) { rejected.Add((item.Source, plan.Problem)); continue; }
+                    if (plan.Edit is not { } edit) continue;
+                    if (edit.Image is { } path)
+                    {
+                        if (!images.TryGetValue(path, out var now)) images[path] = now = ArtworkRules.ReadImage(path).Image;
+                        if (now == null || now.Sha256 != edit.ImageSha256)
+                        {
+                            rejected.Add((item.Source, "The image changed or is no longer usable. Choose it again."));
+                            continue;
+                        }
+                    }
+                    var (job, error) = QueueArtwork(item.Source, item.Probe!, edit, folder);
+                    if (job != null) added.Add(job);
+                    else rejected.Add((item.Source, error!));
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+                {
+                    rejected.Add((item.Source, "The path is not valid: " + ex.Message));
+                }
+            }
+            if (added.Count > 0) Save();
+        }
+        if (added.Count > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    // Caller holds _gate and saves.
+    private (ConversionJob? Job, string? Error) QueueArtwork(string source, SourceProbe probe, ArtworkEdit edit, string folder)
+    {
         if (ArtworkRules.FormatFor(source) is not { } format) return (null, "Artwork cannot be changed in this file type.");
         var settings = new RemuxSettings { Streams = MetadataRules.Streams(format, probe).Select(RemuxStreamPick.From).ToArray(), Artwork = edit };
         if (ArtworkRules.Plan(format, settings, probe).Error is { } why) return (null, why);
         if (!File.Exists(source)) return (null, "The source file was not found.");
         if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
-        ConversionJob job;
-        lock (_gate)
-        {
-            if (_jobs.Any(j => Active(j) && j.Remux?.Artwork == edit && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
-                return (null, "That change is already in the queue.");
-            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_cover", format.Extension),
-                PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
-            _jobs.Add(job);
-            Save();
-        }
-        Changed?.Invoke();
+        if (_jobs.Any(j => Active(j) && j.Remux?.Artwork == edit && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+            return (null, "That change is already in the queue.");
+        var job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_cover", format.Extension),
+            PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+        _jobs.Add(job);
         return (job, null);
     }
 

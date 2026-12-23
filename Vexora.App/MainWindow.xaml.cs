@@ -753,6 +753,12 @@ public partial class MainWindow : Window
         if (new MetadataBatchWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowBatchArtwork(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (new ArtworkBatchWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private void ShowArtwork(object s, RoutedEventArgs e)
     {
         var current = _vm.PlayingPath ?? _vm.Selected?.Path;

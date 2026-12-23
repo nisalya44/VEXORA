@@ -24,8 +24,9 @@
     </StackPanel>
     <ListView x:Name="Jobs" Margin="0,8,0,0" SelectionMode="Extended" SelectionChanged="SelectionChanged"
               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
-      <ListView.ItemContainerStyle>
-        <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+      <!-- Style the cell text, not the row: an ItemContainerStyle replaced the column layout and showed class names. -->
+      <ListView.Resources>
+        <Style TargetType="TextBlock">
           <Style.Triggers>
             <DataTrigger Binding="{Binding IsRunning}" Value="True">
               <Setter Property="FontWeight" Value="SemiBold"/>
@@ -36,7 +37,7 @@
             </DataTrigger>
           </Style.Triggers>
         </Style>
-      </ListView.ItemContainerStyle>
+      </ListView.Resources>
       <ListView.View>
         <GridView>
           <GridViewColumn Header="#" Width="36" DisplayMemberBinding="{Binding Position}"/>
