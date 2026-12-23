@@ -281,3 +281,11 @@ Preferences has a new **Audio, Video & Codecs** page: interface behaviour, audio
 
 Playback > A-B Repeat, or the A-B button (A, then B, then off). Shortcuts: Shift+[ sets A, Shift+] sets B, Shift+L clears.
 Works with local files and seekable streams. Loop points are never saved. Seeking outside the range, Stop or changing media clears the loop.
+
+## Floating mini player
+
+Video > Floating Mini Player, the button beside Fullscreen, or Ctrl+M. It moves the same video surface into a small window, so playback is not restarted.
+Drag the title or video to move it, resize from the edges, click to pause, double-click for full screen (returns to VEXORA), Esc to return.
+The pin button toggles Always on Top; right-click the title to choose how soon the controls hide. Closing the mini player returns to VEXORA without stopping.
+
+Limitations: dialogs open over the main window; crop or forced aspect settings can leave black bars in the mini player.

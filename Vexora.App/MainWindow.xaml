@@ -86,6 +86,7 @@
     <MenuItem Header="Reset Video Settings" Click="ResetVideoSettings"/>
     <Separator/>
     <MenuItem Header="Fullscreen" Tag="Fullscreen" Click="Fullscreen"/>
+    <MenuItem Header="Floating Mini Player" Tag="MiniPlayer" Click="ShowMiniPlayer"/>
     <MenuItem Header="Capture Screenshot" Tag="CaptureScreenshot" Click="CaptureScreenshot"/>
     <MenuItem Header="Screenshot Manager..." Tag="ScreenshotManager" Click="ShowScreenshotManager"/>
     <MenuItem Header="Save Snapshot As..." Click="Snapshot"/>
@@ -141,6 +142,7 @@
       </Border>
       <Border Style="{StaticResource ButtonGroup}">
        <StackPanel Orientation="Horizontal">
+        <Button Style="{StaticResource IconButton}" Click="ShowMiniPlayer" ToolTip="Floating mini player" AutomationProperties.Name="Floating mini player"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE8A7;"/></Button>
         <Button x:Name="FsBtn" Style="{StaticResource IconButton}" Click="Fullscreen" ToolTip="Fullscreen"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFull}"/></Button>
         <Button Style="{StaticResource IconButton}" Click="ShowAdjustments" ToolTip="Video effects (equalizer for music)" AutomationProperties.Name="Effects and equalizer"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE9E9;"/></Button>
        </StackPanel>
@@ -504,11 +506,12 @@
     </Grid></TabItem>
    </TabControl>
   </Border>
+  <Grid x:Name="VideoHome">
   <vlc:VideoView x:Name="Video" Background="Black">
    <Grid x:Name="Overlay" Background="#01000000" Focusable="True" FocusVisualStyle="{x:Null}" AllowDrop="True" Drop="Dropped" MouseLeftButtonDown="VideoClick">
     <Grid x:Name="AudioStage" Visibility="Collapsed" Background="{DynamicResource Bg}">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <DockPanel Margin="16,12">
+     <DockPanel x:Name="AudioHeader" Margin="16,12">
       <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,8,0,0">
        <Button x:Name="VisToggle" Style="{StaticResource PillButton}" Focusable="False" Margin="0,0,6,0" Click="ToggleVisualizer"/>
        <Button x:Name="VisStyle" Style="{StaticResource PillButton}" Focusable="False" Margin="0,0,6,0" Click="NextVisualizerStyle" ToolTip="Spectrum bars / Circular / Waveform"/>
@@ -530,5 +533,13 @@
     </StackPanel>
    </Grid>
   </vlc:VideoView>
+   <Grid x:Name="VideoPlaceholder" Visibility="Collapsed" Background="{DynamicResource Bg}">
+    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+     <TextBlock Text="{Binding Selected.Name}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextAlignment="Center" TextWrapping="Wrap"/>
+     <TextBlock Text="Playing in the floating mini player" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,8,0,16"/>
+     <Button Style="{StaticResource PillButton}" HorizontalAlignment="Center" Click="ReturnFromMini" Content="Return to Player"/>
+    </StackPanel>
+   </Grid>
+  </Grid>
  </DockPanel>
 </Window>

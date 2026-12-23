@@ -1,0 +1,16 @@
+<Window x:Class="Vexora.App.MiniPlayerWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:chrome="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+ Title="VEXORA Mini Player" WindowStyle="None" ResizeMode="CanResize" MinWidth="320" MinHeight="220" Background="{DynamicResource Surface}" ShowInTaskbar="True">
+ <chrome:WindowChrome.WindowChrome>
+  <chrome:WindowChrome CaptionHeight="28" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+ </chrome:WindowChrome.WindowChrome>
+ <DockPanel>
+  <DockPanel x:Name="TitleBar" DockPanel.Dock="Top" Height="28" Margin="8,0,4,0">
+   <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="26" Click="Return" ToolTip="Close mini player (playback returns to VEXORA)" AutomationProperties.Name="Close mini player" chrome:WindowChrome.IsHitTestVisibleInChrome="True"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="10" Text="&#xE8BB;"/></Button>
+   <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="26" Click="Return" ToolTip="Return to main player" AutomationProperties.Name="Return to main player" chrome:WindowChrome.IsHitTestVisibleInChrome="True"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="13" Text="&#xE944;"/></Button>
+   <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="26" Click="TogglePin" ToolTip="Always on top (right-click the title for more)" AutomationProperties.Name="Always on top" chrome:WindowChrome.IsHitTestVisibleInChrome="True"><TextBlock x:Name="PinIcon" FontFamily="Segoe MDL2 Assets" FontSize="13" Text="&#xE718;"/></Button>
+   <TextBlock Text="{Binding Selected.Name}" Foreground="{DynamicResource Text}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
+  <Border x:Name="Host" Background="Black" Margin="6,0,6,6"/>
+ </DockPanel>
+</Window>

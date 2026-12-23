@@ -64,7 +64,7 @@ public partial class MainWindow : Window
         _vm.Opened += path => { if (settings.Current.Playback.Engine.SaveRecentItems) _lib.Record(path); };
         _vm.Opened += _ => _shotWin?.CurrentMediaChanged();           // keeps the "Current media" view in step with what plays
         _vm.ConfirmResume = AskResume;
-        _vm.SubtitleSearchRequested += FindSubtitles;
+        _vm.SubtitleSearchRequested += path => { ShowMainForDialog(); FindSubtitles(path); };
         RebuildShortcuts();
         StartShotButtonWatch();
         StartVisualizer();
@@ -88,6 +88,7 @@ public partial class MainWindow : Window
         Overlay.KeyDown += Keys;
         StartMouseWheel();
         StartVlcStyleBehaviour();
+        StartMiniPlayer();
         // The video lives in its own overlay window. Without this the first click on the video leaves keyboard focus in a window
         // that has nothing focusable, so F, Space, Esc and the other shortcuts did nothing until you clicked the title bar.
         Overlay.Loaded += (_, _) => Overlay.Focus();
@@ -118,6 +119,7 @@ public partial class MainWindow : Window
             _epgWin?.Close();
             StopReminders();                      // also closes the pop-up, which would otherwise keep the app running
             _shotWin?.Close();                    // saves unsaved screenshot details and stops its background work
+            CloseMiniForExit();
             CaptureSession();
         };
         Closed += (_, _) =>
@@ -131,6 +133,7 @@ public partial class MainWindow : Window
             StopVisualizer();                     // its player must go before the shared LibVLC
             StopSeekPreview();
             Video.MediaPlayer = null; _player.Dispose(); Video.Dispose();
+            _mini?.CloseForExit();                // after the video view, wherever it was hosted
         };
     }
 
@@ -228,6 +231,7 @@ public partial class MainWindow : Window
     /// <summary>The resume prompt. Cancel (button, Escape or closing) returns Cancel: the caller then changes nothing.</summary>
     private ResumePromptResult AskResume(ResumePromptInfo info)
     {
+        ShowMainForDialog();
         var w = new ResumeDialog(info) { Owner = DialogOwner };
         w.ShowDialog();
         return w.Choice;
@@ -237,6 +241,7 @@ public partial class MainWindow : Window
     public void SaveBeforeExit()
     {
         _vm.SavePosition(CheckpointReason.Lifecycle);
+        if (_miniActive) _mini?.SaveBounds();
         CaptureSession();
         _settings.Flush();
     }
@@ -932,6 +937,7 @@ public partial class MainWindow : Window
     private void VideoClick(object s, MouseButtonEventArgs e)
     {
         Overlay.Focus(); Keyboard.Focus(Overlay);          // keyboard shortcuts keep working after a click on the video
+        if (_miniActive) { MiniVideoDown(e); return; }
         // The first click of a double-click has already paused, so the second one undoes it before going full screen.
         if (e.ClickCount <= 2 && _settings.Current.Playback.ClickToPause && _vm.HasLoadedMedia && AudioStage.Visibility != Visibility.Visible)
             _vm.PlayPauseCommand.Execute(null);
@@ -964,6 +970,7 @@ public partial class MainWindow : Window
     private void Keys(object s, KeyEventArgs e)
     {
         if (e.OriginalSource is TextBoxBase) return;                       // typing in a text box never triggers a shortcut
+        if (e.Key == Key.Escape && _miniActive) { ToggleMiniPlayer(); e.Handled = true; return; }
         if (e.Key == Key.Escape && WindowStyle == WindowStyle.None) { ToggleFullscreen(); e.Handled = true; return; }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (_keys.TryGet(key, Keyboard.Modifiers, out var id) && Run(id)) e.Handled = true;
@@ -971,6 +978,12 @@ public partial class MainWindow : Window
 
     private bool Run(string id)
     {
+        if (_miniActive)
+        {
+            if (id == "Fullscreen") { _ = MiniFullscreenAsync(); return true; }
+            if (id == "ToggleControls") return true;                       // the mini player hides its own controls
+            if (id is "OpenFile" or "OpenPreferences" or "VideoEffects" or "JumpToTime" or "ShowBookmarks" or "ScreenshotManager" or "MediaInformation") ShowMainForDialog();
+        }
         switch (id)
         {
             case "MediaInformation": OpenMediaInformation(); break;
@@ -1034,6 +1047,7 @@ public partial class MainWindow : Window
             case "LoopSetA": _vm.SetLoopA(); break;
             case "LoopSetB": _vm.SetLoopB(); break;
             case "LoopClear": _vm.ClearLoop(); break;
+            case "MiniPlayer": ToggleMiniPlayer(); break;
             default: return false;
         }
         return true;
