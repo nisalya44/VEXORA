@@ -340,6 +340,13 @@
        </app:SettingRow>
       </Border>
 
+      <TextBlock Text="ONLINE SUBTITLES" Style="{StaticResource SectionLabel}"/>
+      <Border Style="{StaticResource Card}">
+       <app:SettingRow Title="Your own API keys (optional)" BorderThickness="0" Description="Subtitle search works without this. Your own OpenSubtitles or SubDL keys add more results and are encrypted for your Windows account.">
+        <Button Style="{StaticResource PillButton}" Margin="0" Content="API keys..." Click="SubtitleKeysClick"/>
+       </app:SettingRow>
+      </Border>
+
       <TextBlock Text="BACKUP AND RESET" Style="{StaticResource SectionLabel}"/>
       <Border Style="{StaticResource Card}">
        <StackPanel>
