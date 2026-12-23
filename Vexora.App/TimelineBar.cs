@@ -26,6 +26,14 @@ public sealed class TimelineBar : FrameworkElement
     public static readonly DependencyProperty ChaptersProperty = DependencyProperty.Register(nameof(Chapters), typeof(IReadOnlyList<ChapterInfo>), typeof(TimelineBar),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty LoopStartMsProperty = DependencyProperty.Register(nameof(LoopStartMs), typeof(long), typeof(TimelineBar),
+        new FrameworkPropertyMetadata(-1L, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty LoopEndMsProperty = DependencyProperty.Register(nameof(LoopEndMs), typeof(long), typeof(TimelineBar),
+        new FrameworkPropertyMetadata(-1L, FrameworkPropertyMetadataOptions.AffectsRender));
+    /// <summary>A-B repeat points; -1 means not set. Drawn only, never clickable, so seeking and bookmarks are unaffected.</summary>
+    public long LoopStartMs { get => (long)GetValue(LoopStartMsProperty); set => SetValue(LoopStartMsProperty, value); }
+    public long LoopEndMs { get => (long)GetValue(LoopEndMsProperty); set => SetValue(LoopEndMsProperty, value); }
+
     public static readonly DependencyProperty CanSeekProperty = DependencyProperty.Register(nameof(CanSeek), typeof(bool), typeof(TimelineBar), new PropertyMetadata(true));
     /// <summary>False for a live or non-seekable stream: clicks and drags on the track are ignored.</summary>
     public bool CanSeek { get => (bool)GetValue(CanSeekProperty); set => SetValue(CanSeekProperty, value); }
@@ -141,6 +149,17 @@ public sealed class TimelineBar : FrameworkElement
                     dc.DrawLine(pen, new Point(x, track.Top - 2), new Point(x, track.Bottom + 2));
                 }
             }
+            // A-B repeat: highlighted range on the track, lettered markers under it
+            if (LoopStartMs >= 0)
+            {
+                if (LoopEndMs > LoopStartMs)
+                {
+                    var tint = new SolidColorBrush(ColorOf(Gold, Colors.Gold)) { Opacity = 0.55 };
+                    dc.DrawRectangle(tint, new Pen(Gold, 1), new Rect(XOf(LoopStartMs), track.Top - 2, Math.Max(1, XOf(LoopEndMs) - XOf(LoopStartMs)), th + 4));
+                    DrawLoopMarker(dc, "B", XOf(LoopEndMs), track);
+                }
+                DrawLoopMarker(dc, "A", XOf(LoopStartMs), track);
+            }
             // hover guide
             if (!_drag && IsMouseOver && _hoverX >= TrackLeft && _hoverX <= TrackLeft + TrackWidth)
                 dc.DrawLine(new Pen(new SolidColorBrush(ColorOf(Res("Text", Brushes.White), Colors.White)) { Opacity = 0.35 }, 1), new Point(_hoverX, track.Top - 3), new Point(_hoverX, track.Bottom + 3));
@@ -161,6 +180,14 @@ public sealed class TimelineBar : FrameworkElement
         // playhead
         double r = active ? 7 : 6;
         dc.DrawEllipse(Res("Text", Brushes.White), new Pen(Res("Accent", Brushes.OrangeRed), 2), new Point(hx, TrackY), r, r);
+    }
+
+    private void DrawLoopMarker(DrawingContext dc, string letter, double x, Rect track)
+    {
+        dc.DrawLine(new Pen(Gold, 2), new Point(x, track.Top - 4), new Point(x, H));
+        var text = new FormattedText(letter, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface("Segoe UI"), 8, Gold, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawText(text, new Point(letter == "A" ? x - text.Width - 2 : x + 3, H - text.Height + 1));
     }
 
     // ---- mouse ----
