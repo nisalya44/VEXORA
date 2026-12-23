@@ -638,6 +638,7 @@ public static class PreferencesBackup
         public string? AudioDevice { get; set; }
         public VideoSettings? Video { get; set; }
         public ReminderSettings? Reminders { get; set; }          // Phase 3A; absent in older backups
+        public AudioMixerSettings? AudioMixer { get; set; }       // Phase 7N; absent in older backups
     }
 
     public sealed class Envelope
@@ -658,7 +659,7 @@ public static class PreferencesBackup
         Preferences = new Payload
         {
             General = s.General, Appearance = s.Appearance, Playback = s.Playback, Library = s.Library, Playlist = s.Playlist,
-            Shortcuts = s.Shortcuts, Eq = s.Eq, Subtitle = s.Subtitle, AudioDevice = s.AudioDevice, Video = s.Video, Reminders = s.Reminders
+            Shortcuts = s.Shortcuts, Eq = s.Eq, Subtitle = s.Subtitle, AudioDevice = s.AudioDevice, Video = s.Video, Reminders = s.Reminders, AudioMixer = s.AudioMixer
         }
     }, Opt);
 
@@ -679,7 +680,7 @@ public static class PreferencesBackup
         if (env.SchemaVersion > AppSettings.CurrentVersion) { error = "This backup was created by a newer version of VEXORA. Update VEXORA to import it."; return false; }
         var p = env.Preferences;
         if (p == null || (p.General == null && p.Appearance == null && p.Playback == null && p.Library == null && p.Playlist == null
-                          && p.Shortcuts == null && p.Eq == null && p.Subtitle == null && p.Video == null))
+                          && p.Shortcuts == null && p.Eq == null && p.Subtitle == null && p.Video == null && p.AudioMixer == null))
         { error = "The backup does not contain any preferences."; return false; }
 
         var s = current.Clone();
@@ -693,6 +694,7 @@ public static class PreferencesBackup
         if (p.Subtitle != null) s.Subtitle = p.Subtitle;
         if (p.Video != null) s.Video = p.Video;
         if (p.Reminders != null) s.Reminders = p.Reminders;
+        if (p.AudioMixer != null) s.AudioMixer = p.AudioMixer;
         if (p.Eq != null || p.Subtitle != null) s.AudioDevice = p.AudioDevice;   // a full export carries the output device too
 
         string before = JsonSerializer.Serialize(s, Opt);

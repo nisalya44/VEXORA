@@ -66,6 +66,7 @@
     <MenuItem Header="Next Audio Track" Tag="NextAudio" Click="NextAudio"/>
     <MenuItem x:Name="AudioDeviceMenu" Header="Output Device" SubmenuOpened="DevicesOpened"><MenuItem Header="(none)" IsEnabled="False"/></MenuItem>
     <MenuItem Header="Equalizer..." Click="ShowEqualizer"/>
+    <MenuItem Header="Audio Mixer..." Click="ShowAudioMixer"/>
     <Separator/>
     <MenuItem Header="Audio Delay +50 ms" Tag="AudioDelayUp" Click="AudioDelayUp"/>
     <MenuItem Header="Audio Delay -50 ms" Tag="AudioDelayDown" Click="AudioDelayDown"/>

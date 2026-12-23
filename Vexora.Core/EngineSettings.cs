@@ -67,11 +67,19 @@ public sealed class EngineSettings
     }
 
     /// <summary>Audio output options. LibVLC only reads these when it starts, so a change needs a restart.</summary>
-    public List<string> StartupArguments()
+    /// <param name="mixer">Phase 7N speaker routing; pass it only when the remap plugin exists.</param>
+    public List<string> StartupArguments(AudioMixerSettings? mixer = null)
     {
         var a = new List<string>();
         if (!TimeStretch) a.Add("--no-audio-time-stretch");
-        if (NormalizeVolume) { a.Add("--audio-filter=normvol"); a.Add("--norm-max-level=" + NormalizeLevel.ToString("0.##", CultureInfo.InvariantCulture)); }
+        var routing = mixer?.RemapArguments() ?? new List<string>();
+        // LibVLC keeps only one --audio-filter, so every filter goes into the same list.
+        var filters = new List<string>();
+        if (routing.Count > 0) filters.Add("remap");
+        if (NormalizeVolume) filters.Add("normvol");
+        if (filters.Count > 0) a.Add("--audio-filter=" + string.Join(':', filters));
+        if (NormalizeVolume) a.Add("--norm-max-level=" + NormalizeLevel.ToString("0.##", CultureInfo.InvariantCulture));
+        a.AddRange(routing);
         if (ReplayGain > 0) a.Add("--audio-replay-gain-mode=" + ReplayGainModes[ReplayGain]);
         return a;
     }

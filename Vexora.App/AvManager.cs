@@ -41,6 +41,8 @@ public partial class AvManager : ObservableObject
     private readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _eqTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
     private readonly DispatcherTimer _trackTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _channelTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private int _channelTries;
     private readonly List<string> _external = new();
     /// <summary>Subtitle files the user added to the current media (read-only view, for Media Information).</summary>
     public IReadOnlyList<string> ExternalSubtitles => _external;
@@ -66,9 +68,10 @@ public partial class AvManager : ObservableObject
         _vm = vm; _player = player; _settings = settings;
         _eqTimer.Tick += (_, _) => { _eqTimer.Stop(); ApplyEqNow(); };
         _trackTimer.Tick += (_, _) => { _trackTimer.Stop(); RefreshTracks(); };
+        _channelTimer.Tick += (_, _) => ReapplyChannelMode();
         // LibVLC raises these on its own threads: hop to the UI thread and coalesce bursts.
         player.MediaStarted += () => _ui.BeginInvoke(OnMediaStarted);
-        player.TracksChanged += () => _ui.BeginInvoke(() => { _trackTimer.Stop(); _trackTimer.Start(); });
+        player.TracksChanged += () => _ui.BeginInvoke(() => { _trackTimer.Stop(); _trackTimer.Start(); ScheduleChannelMode(); });
         player.DevicesChanged += () => _ui.BeginInvoke(RefreshDevices);
     }
 
@@ -105,7 +108,7 @@ public partial class AvManager : ObservableObject
 
     private void Save() => _settings.Save();
     /// <summary>Stops pending timers. The settings file itself is written by SettingsService.Flush.</summary>
-    public void Flush() { _eqTimer.Stop(); _trackTimer.Stop(); }
+    public void Flush() { _eqTimer.Stop(); _trackTimer.Stop(); _channelTimer.Stop(); }
 
     /// <summary>Re-reads equalizer, output device and subtitle style from the shared settings (after a backup import or reset) and applies them.</summary>
     public void ReloadFromSettings()
@@ -121,6 +124,7 @@ public partial class AvManager : ObservableObject
         ApplyEqNow();
         _deviceActive = false;
         RefreshDevices();
+        ScheduleChannelMode();
     }
 
     // ---------- media lifecycle ----------
@@ -141,6 +145,7 @@ public partial class AvManager : ObservableObject
         if (_s.Eq.Enabled) ApplyEqNow();
         RefreshDevices();
         _trackTimer.Stop(); _trackTimer.Start();
+        ScheduleChannelMode();
     }
 
     // ---------- tracks ----------
@@ -284,6 +289,67 @@ public partial class AvManager : ObservableObject
         OnPropertyChanged(nameof(PresetLabel));
         ApplyEqNow(); Save();
         Status = "Equalizer reset";
+    }
+
+    // ---------- channel mode and speaker routing (Phase 7N) ----------
+    public ChannelMode ChannelMode => (ChannelMode)_s.AudioMixer.ChannelMode;
+    public AudioMixerSettings Mixer => _s.AudioMixer;
+    public bool RoutingAvailable => _player.RoutingAvailable;
+    public bool RoutingNeedsRestart =>
+        _player.RoutingAvailable && string.Join(' ', _s.AudioMixer.RemapArguments()) != _player.ActiveRouting;
+
+    public void SelectChannelMode(ChannelMode mode)
+    {
+        if (!Enum.IsDefined(mode) || mode == ChannelMode) return;
+        _s.AudioMixer.ChannelMode = (int)mode;
+        Save();
+        _channelTimer.Stop();
+        if (mode == ChannelMode.Original) { RestoreOriginalChannels(); return; }
+        if (!HasMedia) { Status = "Channel mode saved - it applies when audio plays"; return; }
+        if (_player.SetChannelMode(mode)) Status = "Channel mode changed";
+        else { Status = "This audio does not accept that channel mode yet"; ScheduleChannelMode(); }
+    }
+
+    // LibVLC 3 has no value for "back to automatic", but it starts every newly opened media that way.
+    private void RestoreOriginalChannels()
+    {
+        if (HasMedia)
+        {
+            _restore = (_player.AudioTrack, _player.SubtitleTrack);
+            _keepState = true;
+            if (_player.ReopenWithSubtitleStyle()) { Status = "Original channels restored (media re-opened at the same position)"; return; }
+            _keepState = false; _restore = null;
+        }
+        Status = "Original channels apply from the next media";
+    }
+
+    public void SaveRouting(Speaker input, Speaker output)
+    {
+        _s.AudioMixer.Routing[(int)input] = (int)output;
+        _s.AudioMixer.Sanitize(); Save();
+    }
+    public void SaveRoutingNormalize(bool value) { _s.AudioMixer.Normalize = value; Save(); }
+
+    public void ResetMixer()
+    {
+        _s.AudioMixer.Routing = AudioMixerSettings.Identity();
+        _s.AudioMixer.Normalize = true;
+        Save();
+        SelectChannelMode(ChannelMode.Original);
+    }
+
+    // The audio output appears a moment after playback starts and forgets the mode for each new media, so retry briefly.
+    private void ScheduleChannelMode()
+    {
+        _channelTimer.Stop();
+        _channelTries = 0;
+        if (ChannelMode != ChannelMode.Original) _channelTimer.Start();
+    }
+    private void ReapplyChannelMode()
+    {
+        var wanted = ChannelMode;
+        if (wanted == ChannelMode.Original || ++_channelTries > 12) { _channelTimer.Stop(); return; }
+        if (_player.ChannelMode != wanted) _player.SetChannelMode(wanted);
     }
 
     // ---------- output device ----------

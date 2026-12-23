@@ -29,14 +29,14 @@ public partial class MainWindow : Window
     private readonly ScreenshotStore _shotStore = new();
     private readonly ScreenshotCaptureService _shots;
     private IptvStore? _iptvStore; private IptvManagerWindow? _iptvWin;
-    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private ScreenshotManagerWindow? _shotWin; private readonly ThumbnailCache _thumbs = new(); private MediaInspectionService? _inspect;
+    private VideoEffectsWindow? _fxWin; private EqualizerWindow? _eqWin; private AudioMixerWindow? _mixWin; private SyncWindow? _syncWin; private SubtitleSettingsWindow? _subWin; private PreferencesWindow? _prefWin; private MediaInformationWindow? _infoWin; private ScreenshotManagerWindow? _shotWin; private readonly ThumbnailCache _thumbs = new(); private MediaInspectionService? _inspect;
     private Point _dragStart; private MediaItem? _dragItem;
     private bool _syncingStartup;
     private const string Media = "Media|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.webm;*.mp3;*.flac;*.wav;*.m4a;*.aac;*.opus;*.wma;*.ogg|All files|*.*";
 
     public MainWindow(JsonLibraryStore store, SettingsService settings)
     {
-        _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video);
+        _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video, () => settings.Current.AudioMixer);
         InitializeComponent();
         _settings = settings;
         _conversions = new ConversionHost(settings.DataDirectory);
@@ -218,7 +218,7 @@ public partial class MainWindow : Window
         if (all || section == "Shortcuts") RebuildShortcuts();
         if (all || section == "Appearance") { ApplyScale(); if (_settings.Current.Appearance.SmoothTransitions) Fade(); }
         if (all || section == "General") SyncStartup(interactive: true);
-        if (all) { _av.ReloadFromSettings(); _video.ReloadFromSettings(); }
+        if (all) { _av.ReloadFromSettings(); _video.ReloadFromSettings(); _mixWin?.Refresh(); }
     }
 
     /// <summary>Makes the Windows startup entry match the setting. Turning the option off always removes the entry, so nothing is left running or registered.</summary>
@@ -1280,6 +1280,13 @@ public partial class MainWindow : Window
         _eqWin = new EqualizerWindow(_av) { Owner = this };
         _eqWin.Closed += (_, _) => _eqWin = null;
         _eqWin.Show();
+    }
+    private void ShowAudioMixer(object s, RoutedEventArgs e)
+    {
+        if (_mixWin != null) { _mixWin.Activate(); return; }
+        _mixWin = new AudioMixerWindow(_av) { Owner = this };
+        _mixWin.Closed += (_, _) => _mixWin = null;
+        _mixWin.Show();
     }
     private void ShowSync(object s, RoutedEventArgs e)
     {
