@@ -1,0 +1,126 @@
+// Request checks, rate limiting and the upstream call. No Cloudflare imports, so Node can test it.
+const HOST = "https://api.themoviedb.org/3";
+export const MAX_BYTES = 2_000_000; // same cap as TmdbClient
+export const TIMEOUT_MS = 8_000;    // below the app's 15 s
+const MAX_ID = 2_147_483_647;       // the app reads ids as Int32
+const TTL = { search: 300, details: 86_400 };
+
+export function reply(status, error, headers = {}) {
+  return new Response(JSON.stringify({ error }), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers },
+  });
+}
+
+// Only event names, route kinds and status codes: never URLs, queries, IPs or tokens.
+const log = (event, kind, status) => console.warn(JSON.stringify({ event, kind, status }));
+
+// Returns { kind, path } with the query rebuilt in a fixed order, or { error: Response }.
+export function parse(url, now = new Date()) {
+  const bad = (code) => ({ error: reply(400, code) });
+  const search = /^\/search\/(movie|tv)$/.exec(url.pathname);
+  const details = /^\/(movie|tv)\/([1-9]\d{0,9})$/.exec(url.pathname);
+  if (!search && !(details && Number(details[2]) <= MAX_ID)) {
+    return /^\/(movie|tv)\/[^/]*$/.test(url.pathname) ? bad("invalid_id") : { error: reply(404, "not_found") };
+  }
+
+  const yearName = search?.[1] === "tv" ? "first_air_date_year" : "year";
+  const names = search ? ["query", yearName, "include_adult"] : [];
+  const params = new Map();
+  for (const [name, value] of url.searchParams) {
+    if (!names.includes(name) || params.has(name)) return bad("invalid_parameter");
+    params.set(name, value);
+  }
+  if (details) return { kind: "details", path: url.pathname };
+
+  const query = (params.get("query") ?? "").trim();
+  if (!query || [...query].length > 200 || /\p{Cc}/u.test(query)) return bad("invalid_query");
+  const out = new URLSearchParams({ include_adult: "false", query }); // caller's include_adult is ignored
+  const year = params.get(yearName);
+  if (year !== undefined) {
+    if (!/^\d{4}$/.test(year) || Number(year) < 1870 || Number(year) > now.getUTCFullYear() + 10) return bad("invalid_year");
+    out.set(yearName, year);
+  }
+  out.sort();
+  return { kind: "search", path: `${url.pathname}?${out}` };
+}
+
+// forward(path) reaches the cached upstream entrypoint.
+export async function gateway(request, env, forward) {
+  try {
+    const url = new URL(request.url);
+    if (request.method !== "GET") return reply(405, "method_not_allowed", { Allow: "GET" });
+    if (url.pathname === "/health" && !url.search) {
+      return new Response('{"status":"ok"}', { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    const route = parse(url);
+    if (route.error) return route.error;
+
+    const limiter = route.kind === "search" ? env.SEARCH_LIMITER : env.DETAILS_LIMITER;
+    if (!limiter) { log("limiter_missing", route.kind, 503); return reply(503, "unavailable"); }
+    // Cloudflare sets this header. Anything missing or odd shares one bucket.
+    const ip = request.headers.get("CF-Connecting-IP") ?? "";
+    const key = /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip.toLowerCase() : "unknown";
+    if (!(await limiter.limit({ key })).success) return reply(429, "rate_limited", { "Retry-After": "60" });
+
+    return await forward(route.path);
+  } catch {
+    log("gateway_error", "unknown", 503);
+    return reply(503, "unavailable");
+  }
+}
+
+async function readCapped(response) {
+  if (Number(response.headers.get("Content-Length")) > MAX_BYTES) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BYTES) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
+// path comes from parse(). No incoming header is ever forwarded.
+export async function upstream(path, env, fetcher = fetch, timeoutMs = TIMEOUT_MS) {
+  const kind = path.startsWith("/search/") ? "search" : "details";
+  const fail = (event, status, error, headers) => { log(event, kind, status); return reply(status, error, headers); };
+  if (!env.TMDB_TOKEN) return fail("token_missing", 503, "unavailable");
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const response = await fetcher(HOST + path, {
+      headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: "application/json" },
+      redirect: "manual",
+      signal: abort.signal,
+    });
+    const { status } = response;
+    if (status !== 200) {
+      await response.body?.cancel();
+      if (status === 404) return reply(404, "not_found");
+      if (status === 429) return fail("upstream_busy", 429, "rate_limited", { "Retry-After": "60" });
+      return fail(`upstream_status_${status}`, 502, "upstream_error");
+    }
+    const body = await readCapped(response);
+    if (body === null) return fail("upstream_too_large", 502, "upstream_error");
+    const json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    const valid = kind === "search" ? Array.isArray(json?.results) : Number.isInteger(json?.id);
+    if (!valid) return fail("upstream_invalid", 502, "upstream_error");
+    return new Response(body, {
+      headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${TTL[kind]}`, "X-Content-Type-Options": "nosniff" },
+    });
+  } catch {
+    return abort.signal.aborted
+      ? fail("upstream_timeout", 504, "upstream_timeout")
+      : fail("upstream_failed", 502, "upstream_error");
+  } finally {
+    clearTimeout(timer);
+  }
+}
