@@ -76,6 +76,11 @@ public sealed class PlaybackSettings
     public int DefaultVolume { get; set; } = 80;
     public double DefaultSpeed { get; set; } = 1;
     public bool AutoplayNext { get; set; } = true;
+    /// <summary>Phase 7D. Real-time visualizer for audio-only files.</summary>
+    public bool VisualizerEnabled { get; set; } = true;
+    public VisualizerStyle VisualizerStyle { get; set; }
+    public bool VisualizerNeon { get; set; }
+    public VisualizerPalette VisualizerPalette { get; set; }
     public bool AutoPlayOnOpen { get; set; } = true;
     public int ResumeMode { get; set; } = ResumeNever;
     /// <summary>Phase 3C. Percentage of the media after which it counts as watched and leaves Continue Watching (90-99).</summary>
@@ -90,6 +95,8 @@ public sealed class PlaybackSettings
         DefaultVolume = Math.Clamp(DefaultVolume, 0, 100);
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;
         DefaultSpeed = SpeedChoices.OrderBy(s => Math.Abs(s - DefaultSpeed)).First();
+        if (!Enum.IsDefined(VisualizerStyle)) VisualizerStyle = VisualizerStyle.Bars;
+        if (!Enum.IsDefined(VisualizerPalette)) VisualizerPalette = VisualizerPalette.Theme;
         ResumeMode = ResumeMode is >= 0 and <= 2 ? ResumeMode : ResumeNever;
         CompletionPercent = ResumeRules.ClampPercent(CompletionPercent);
         SeekForwardSeconds = Math.Clamp(SeekForwardSeconds, 1, 300);

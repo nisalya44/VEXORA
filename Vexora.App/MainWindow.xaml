@@ -156,7 +156,7 @@
       <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="New" Click="NewPlaylist"/>
       <ComboBox ItemsSource="{Binding Manager.Playlists}" SelectedItem="{Binding Manager.Current}" DisplayMemberPath="Label" Height="28"/>
      </DockPanel>
-     <WrapPanel Grid.Row="1" Margin="0,8,0,0"><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Add Files" Click="AddFiles"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Add Folder" Click="AddFolderToPlaylist"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Import" Click="ImportM3u"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Export" Click="ExportM3u"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Clear" Click="ClearPlaylist"/></WrapPanel>
+     <WrapPanel Grid.Row="1" Margin="0,8,0,0"><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="&#x25B6; Play All" ToolTip="Play this playlist from the first track" Command="{Binding Manager.PlayAllCommand}"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Add Files" Click="AddFiles"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Add Folder" Click="AddFolderToPlaylist"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Import" Click="ImportM3u"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Export" Click="ExportM3u"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Clear" Click="ClearPlaylist"/></WrapPanel>
      <Grid Grid.Row="2">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBox Text="{Binding Manager.Search, UpdateSourceTrigger=PropertyChanged}" Height="28" VerticalContentAlignment="Center" ToolTip="Search tracks by file name"/>
@@ -465,6 +465,23 @@
   </Border>
   <vlc:VideoView x:Name="Video" Background="Black">
    <Grid x:Name="Overlay" Background="#01000000" Focusable="True" FocusVisualStyle="{x:Null}" AllowDrop="True" Drop="Dropped" MouseLeftButtonDown="VideoClick">
+    <Grid x:Name="AudioStage" Visibility="Collapsed" Background="{DynamicResource Bg}">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel Margin="16,12">
+      <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,8,0,0">
+       <Button x:Name="VisToggle" Style="{StaticResource PillButton}" Focusable="False" Margin="0,0,6,0" Click="ToggleVisualizer"/>
+       <Button x:Name="VisStyle" Style="{StaticResource PillButton}" Focusable="False" Margin="0,0,6,0" Click="NextVisualizerStyle" ToolTip="Spectrum bars / Circular / Waveform"/>
+       <Button x:Name="VisNeon" Style="{StaticResource PillButton}" Focusable="False" Margin="0,0,6,0" Click="ToggleNeon" ToolTip="Glowing neon look"/>
+       <Button x:Name="VisColor" Style="{StaticResource PillButton}" Focusable="False" Click="NextPalette" ToolTip="Theme / Aurora / Sunset / Emerald / Fire / Ice"/>
+      </WrapPanel>
+      <Image x:Name="CoverImage" Width="56" Height="56" Margin="0,0,12,0" Stretch="UniformToFill"/>
+      <StackPanel VerticalAlignment="Center">
+       <TextBlock x:Name="TrackTitle" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
+       <TextBlock x:Name="TrackArtist" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+     </DockPanel>
+     <app:VisualizerView x:Name="Visualizer" Grid.Row="1" Margin="16,0,16,16" IsHitTestVisible="False"/>
+    </Grid>
     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
      <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
      <TextBlock Text="VEXORA" FontSize="44" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>

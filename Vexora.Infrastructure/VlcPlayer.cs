@@ -52,6 +52,9 @@ public sealed class VlcPlayer : IPlayer
 
     public IRecordingEngine CreateRecordingEngine() => new VlcRecordingEngine(_vlc);
 
+    /// <summary>Phase 7D: the silent analysis player behind the visualizer, on this player's LibVLC instance.</summary>
+    public VlcAudioTap CreateAudioTap() => new(_vlc);
+
     public bool IsPlaying => Native.IsPlaying;
     public long Time => Math.Max(0, Native.Time);
     public long Length => Math.Max(0, Native.Length);
