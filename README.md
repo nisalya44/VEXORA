@@ -105,6 +105,18 @@ In **Media > Trim / Extract Clip...** choose *Frame-accurate* to re-encode the c
 - Cover art and standalone subtitle files are not available for clips. MPEG-TS sources seek less precisely; a clip whose picture would start late is rejected.
 - The output is probed (streams, codecs, duration) before it is saved. Existing names get a number; the source is never changed.
 
+## Chapter editor (Phase 6E)
+**Media > Edit Chapters...** adds, renames, retimes, reorders and removes the chapters of one local file. It needs FFmpeg.
+It saves a new `name_chapters` copy by stream copy and checks streams, tags, cover art and every chapter with FFprobe. The original is never modified.
+
+- Supported: MP4, M4V, M4A, M4B, MOV, MKV, MKA, WebM, MP3.
+- Not supported: OGG, OGA, Opus, FLAC, WAV (FFmpeg cannot write their chapters reliably).
+- Chapters are in time order and cannot overlap. **Move earlier / later** swaps two neighbours, keeping each title and length.
+- MP4, M4V, M4A, M4B and MOV cannot store gaps: the first chapter starts at 0, each starts where the previous ends and the last ends with the media (**Close gaps**). Times are kept to 1 ms. MKV, MKA and WebM keep nanoseconds.
+- Only chapter titles and times are written. Matroska editions, nested chapters and per-chapter languages are not kept.
+- **Import / Export** use FFmetadata text files.
+- **Jump to start** seeks only when the edited file is already loaded in the player.
+
 ## Metadata editor (Phase 6A)
 **Media > Edit Metadata...** edits title, artist, album, album artist, genre, year/date, track number and comment of one local file. It needs FFmpeg.
 It always saves a new `name_tagged` copy by stream copy and checks it with FFprobe. Streams, chapters, attachments and cover art are kept, or the save fails.

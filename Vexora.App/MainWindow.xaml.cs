@@ -747,6 +747,14 @@ public partial class MainWindow : Window
         if (new MetadataWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowChapterEditor(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        // Seeks only when this very file is already loaded, so nothing new starts playing.
+        bool Jump(string path, long ms) => _vm.HasLoadedMedia && BookmarkRules.SamePath(_vm.PlayingPath, path) && _vm.SeekToMs(ms);
+        if (new ChapterEditorWindow(_conversions, MediaSource.IsNetwork(current) ? null : current, Jump) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private void ShowBatchMetadata(object s, RoutedEventArgs e)
     {
         var current = _vm.PlayingPath ?? _vm.Selected?.Path;

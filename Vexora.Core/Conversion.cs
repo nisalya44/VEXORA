@@ -30,6 +30,7 @@ public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeco
     /// <summary>Every stream, including subtitles, cover art and attachments.</summary>
     public IReadOnlyList<MediaStreamInfo> Streams { get; init; } = Array.Empty<MediaStreamInfo>();
     public int ChapterCount { get; init; }
+    public IReadOnlyList<MediaChapter> Chapters { get; init; } = Array.Empty<MediaChapter>();
     /// <summary>The container's first timestamp; MPEG-TS rarely starts at zero.</summary>
     public double StartSeconds { get; init; }
     public bool IsTransportStream { get; init; }
@@ -303,13 +304,13 @@ public sealed class ConversionService
             return End(ConversionState.Completed, string.Join(" ", notes.Prepend($"Frame-accurate clip re-encoded{how}.{fallback}")));
         }
         // Byte for byte: the kept pictures and the new one, nothing else.
-        async Task<bool> PicturesMatchAsync(ArtworkEdit edit, SourceProbe before, string output, SourceProbe after)
+        async Task<bool> PicturesMatchAsync(int? replaced, string? added, SourceProbe before, string output, SourceProbe after)
         {
             async Task<string?> HashOf(string path, int stream) =>
                 await _engine.PictureAsync(path, stream, ct).ConfigureAwait(false) is { } data ? ArtworkRules.Hash(data) : null;
             var want = new List<string?>();
-            foreach (var p in ArtworkRules.Pictures(before).Where(p => p.Index != edit.Target)) want.Add(await HashOf(r.Source, p.Index).ConfigureAwait(false));
-            if (edit.Action != ArtworkAction.Remove) want.Add(edit.ImageSha256);
+            foreach (var p in ArtworkRules.Pictures(before).Where(p => p.Index != replaced)) want.Add(await HashOf(r.Source, p.Index).ConfigureAwait(false));
+            if (added != null) want.Add(added);
             var got = new List<string?>();
             foreach (var p in ArtworkRules.Pictures(after)) got.Add(await HashOf(output, p.Index).ConfigureAwait(false));
             return !want.Contains(null) && want.Order().SequenceEqual(got.Order());
@@ -363,18 +364,21 @@ public sealed class ConversionService
                 var copy = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
                     (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, length)), ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (!copy.Success) return End(ConversionState.Failed, (plan.Art != null ? "Saving artwork failed. " : plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
+                if (!copy.Success) return End(ConversionState.Failed, (plan.Chapters != null ? "Saving chapters failed. " : plan.Art != null ? "Saving artwork failed. " : plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
                 Move(ConversionState.Validating);
                 if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "FFmpeg produced no output.");
                 var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
                 if (made == null) return End(ConversionState.Failed, "The output cannot be read.");
                 var (wrong, remarks) = RemuxRules.Verify(r.Preset, plan, source, made);
                 if (wrong != null) return End(ConversionState.Failed, wrong);
-                if (plan.Art is { } art && !await PicturesMatchAsync(art.Edit, source, temp, made).ConfigureAwait(false))
+                if (plan.Art is { } art && !await PicturesMatchAsync(art.Edit.Target, art.Edit.Action == ArtworkAction.Remove ? null : art.Edit.ImageSha256, source, temp, made).ConfigureAwait(false))
                     return End(ConversionState.Failed, "The artwork in the output is not what was expected.");
+                if (plan.Chapters != null && !await PicturesMatchAsync(null, null, source, temp, made).ConfigureAwait(false))
+                    return End(ConversionState.Failed, "The cover art in the output is not what was expected.");
                 ct.ThrowIfCancellationRequested();
                 File.Move(temp, r.Output, r.Overwrite);
                 temp = null;
+                if (plan.Chapters != null) return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Chapters saved and verified (no re-encoding).")));
                 if (plan.Art != null) return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Artwork saved and verified (no re-encoding).")));
                 return End(ConversionState.Completed, string.Join(" ", remarks.Prepend(plan.Edit != null ? "Metadata saved and verified (no re-encoding)." : "Stream copy completed (no re-encoding).")));
             }
