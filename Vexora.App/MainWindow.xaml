@@ -20,6 +20,7 @@
     <MenuItem Header="Trim / Extract Clip..." Click="ShowClip"/>
     <MenuItem Header="Edit Metadata..." Click="ShowMetadata"/>
     <MenuItem Header="Embedded Subtitle Tracks..." Click="ShowSubtitleTracks"/>
+    <MenuItem Header="Batch Embedded Subtitle Tracks..." Click="ShowBatchSubtitles"/>
     <MenuItem Header="Edit Chapters..." Click="ShowChapterEditor"/>
     <MenuItem Header="Batch Edit Chapters..." Click="ShowBatchChapters"/>
     <MenuItem Header="Batch Edit Metadata..." Click="ShowBatchMetadata"/>
