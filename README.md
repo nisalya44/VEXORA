@@ -1,6 +1,6 @@
 # VEXORA
 
-[User guide](docs/USER_GUIDE.md) · [Release notes](docs/RELEASE_NOTES.md) · Build a release: `scripts\\build-release.ps1`
+[User guide](docs/USER_GUIDE.md) · [Release notes](docs/RELEASE_NOTES.md) · Build a release: `scripts\build-release.ps1`
 Needs Windows 10/11 x64 and the .NET 10 SDK.
 
     dotnet build VEXORA.slnx -c Release
