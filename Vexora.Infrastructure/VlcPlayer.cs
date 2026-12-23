@@ -27,11 +27,13 @@ public sealed class VlcPlayer : IPlayer
     public SubtitleStyle SubtitleStyle { get; set; } = new();
 
     private readonly Func<EngineSettings> _engine;
+    private readonly Func<bool> _lowEnd;
 
     public VlcPlayer(Func<EngineSettings>? engine = null, Func<VideoSettings>? video = null,
-                     Func<AudioMixerSettings>? mixer = null)
+                     Func<AudioMixerSettings>? mixer = null, Func<bool>? lowEnd = null)
     {
         _engine = engine ?? (() => new EngineSettings());
+        _lowEnd = lowEnd ?? (() => false);
         LibVLCSharp.Shared.Core.Initialize();
         string[] basic = { "--no-snapshot-preview", "--no-osd" };
         var audio = basic.Concat(_engine().StartupArguments()).ToArray();
@@ -132,7 +134,7 @@ public sealed class VlcPlayer : IPlayer
             ? new Media(_vlc, MediaSource.EngineLocation(source), FromType.FromLocation)
             : new Media(_vlc, source, FromType.FromPath);
         AddStyleOptions(media);
-        foreach (var option in _engine().MediaOptions()) media.AddOption(option);
+        foreach (var option in _engine().MediaOptions(_lowEnd())) media.AddOption(option);
         _expectedMedia = media.NativeReference;
         Native.Play(media);
     }

@@ -38,7 +38,8 @@ public partial class MainWindow : Window
     {
         Loaded += (_, _) => WatchWelcome();
         Closed += (_, _) => _welcomeTimer.Stop();
-        _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video, () => settings.Current.AudioMixer);
+        _player = new VlcPlayer(() => settings.Current.Playback.Engine, () => settings.Current.Video, () => settings.Current.AudioMixer,
+            () => LowEnd.Active(settings.Current.Playback.LowEndMode));
         InitializeComponent();
         _settings = settings;
         _conversions = new ConversionHost(settings.DataDirectory);
@@ -218,7 +219,7 @@ public partial class MainWindow : Window
     {
         bool all = section == SettingsService.All;
         if (all || section == "Shortcuts") RebuildShortcuts();
-        if (all || section == "Appearance") { ApplyScale(); if (_settings.Current.Appearance.SmoothTransitions) Fade(); }
+        if (all || section == "Appearance") { ApplyScale(); if (Fades) Fade(); }
         if (all || section == "General") SyncStartup(interactive: true);
         if (all) { _av.ReloadFromSettings(); _video.ReloadFromSettings(); _mixWin?.Refresh(); }
     }
@@ -742,6 +743,9 @@ public partial class MainWindow : Window
     private bool HasVideoOutput() { try { return _player.Native.VoutCount > 0 || _player.Native.VideoTrackCount > 0; } catch { return false; } }
 
     // The camera button is only enabled while there is video to capture. One cheap check per second; never blocks the playback controls.
+    private bool LowEndOn => LowEnd.Active(_settings.Current.Playback.LowEndMode);
+    private bool Fades => _settings.Current.Appearance.SmoothTransitions && !LowEndOn;
+
     private readonly DispatcherTimer _shotBtnTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private void StartShotButtonWatch()
     {
@@ -950,7 +954,7 @@ public partial class MainWindow : Window
         if (_shotWin == null)
         {
             var vm = new ScreenshotManagerViewModel(_shotStore, _thumbs, () => _vm.PlayingPath);
-            _shotWin = new ScreenshotManagerWindow(vm, _settings.Current.Appearance.SmoothTransitions, OpenScreenshotSource) { Owner = this };
+            _shotWin = new ScreenshotManagerWindow(vm, Fades, OpenScreenshotSource) { Owner = this };
             _shotWin.Closed += (_, _) => { _shotWin = null; _thumbs.Clear(); };
             _shotWin.Show();
         }
@@ -1328,7 +1332,7 @@ public partial class MainWindow : Window
         if (_infoWin == null)
         {
             _inspect ??= new MediaInspectionService(_player.CreateMediaInspector());
-            _infoWin = new MediaInformationWindow(new MediaInformationViewModel(_inspect, BuildLiveContext), _settings.Current.Appearance.SmoothTransitions) { Owner = this };
+            _infoWin = new MediaInformationWindow(new MediaInformationViewModel(_inspect, BuildLiveContext), Fades) { Owner = this };
             _infoWin.Closed += (_, _) => _infoWin = null;
             _infoWin.Show();
         }
@@ -1363,7 +1367,7 @@ public partial class MainWindow : Window
             _fxWin.Activate();
             return;
         }
-        _fxWin = new VideoEffectsWindow(_video, _settings.Current.Appearance.SmoothTransitions) { Owner = this };
+        _fxWin = new VideoEffectsWindow(_video, Fades) { Owner = this };
         _fxWin.Closed += (_, _) => _fxWin = null;
         _fxWin.Show();
     }

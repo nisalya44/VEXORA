@@ -68,7 +68,8 @@ public partial class MainWindow
             if (!enabled) return;
             _tap ??= _player.CreateAudioTap();
             _tap.Follow(path!, _player.Time, state == VLCState.Paused, _player.Native.Rate, _player.AudioTrack);
-            Visualizer.SetLook(playback.VisualizerNeon, playback.VisualizerPalette);
+            Visualizer.LowPower = LowEndOn;
+            Visualizer.SetLook(playback.VisualizerNeon && !LowEndOn, playback.VisualizerPalette);
             Visualizer.Start(_tap, style, _player.AudioDelayMs, state == VLCState.Paused);
         }
         catch (Exception ex)

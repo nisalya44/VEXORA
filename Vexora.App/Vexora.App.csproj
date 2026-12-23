@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
     <Nullable>enable</Nullable><NoWarn>$(NoWarn);WPF0001</NoWarn><ImplicitUsings>enable</ImplicitUsings><AssemblyName>Vexora</AssemblyName>
+    <PublishReadyToRun>true</PublishReadyToRun>
     <ApplicationIcon>Assets\vexora.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier><PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>

@@ -85,7 +85,7 @@ public sealed class EngineSettings
     }
 
     /// <summary>Options added to each file or stream as it opens.</summary>
-    public List<string> MediaOptions()
+    public List<string> MediaOptions(bool lowEnd = false)
     {
         var o = new List<string>();
         if (!EnableAudio) o.Add(":no-audio");
@@ -97,7 +97,10 @@ public sealed class EngineSettings
         if (SubtitleFont.Length > 0) o.Add(":freetype-font=" + SubtitleFont);
         if (HardwareDecoding > 0) o.Add(":avcodec-hw=" + Decoders[HardwareDecoding]);
         if (FastSeek) o.Add(":input-fast-seek");
-        if (SkipLoopFilter > 0) o.Add(":avcodec-skiploopfilter=" + SkipLoopFilter);
+        // Low-end mode only fills in what the user left alone. These matter when the CPU has to decode the video itself.
+        int skip = lowEnd && SkipLoopFilter == 0 ? 4 : SkipLoopFilter;
+        if (skip > 0) o.Add(":avcodec-skiploopfilter=" + skip);
+        if (lowEnd) o.Add(":avcodec-fast");
         if (!PreloadMkv) o.Add(":no-mkv-preload-local-dir");
         if (NetworkCacheMs > 0) o.Add(":network-caching=" + NetworkCacheMs);
         if (HttpProxy.Length > 0) o.Add(":http-proxy=" + HttpProxy);
