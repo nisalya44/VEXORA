@@ -28,7 +28,8 @@ public sealed class VlcPlayer : IPlayer
 
     private readonly Func<EngineSettings> _engine;
 
-    public VlcPlayer(Func<EngineSettings>? engine = null, Func<VideoSettings>? video = null)
+    public VlcPlayer(Func<EngineSettings>? engine = null, Func<VideoSettings>? video = null,
+                     Func<AudioMixerSettings>? mixer = null)
     {
         _engine = engine ?? (() => new EngineSettings());
         LibVLCSharp.Shared.Core.Initialize();
@@ -36,7 +37,16 @@ public sealed class VlcPlayer : IPlayer
         var audio = basic.Concat(_engine().StartupArguments()).ToArray();
         var hdr = video?.Invoke().HdrStartupArguments() ?? new List<string>();
         LibVLC? vlc = null;
-        if (hdr.Count > 0) try { vlc = new LibVLC(audio.Concat(hdr).ToArray()); } catch (VLCException) { }   // refused: carry on without it
+        RoutingAvailable = AudioMixerSettings.RemapPluginExists(AppContext.BaseDirectory);
+        var routing = RoutingAvailable ? mixer?.Invoke() : null;
+        if (routing is { HasCustomRouting: true })
+        {
+            var routed = basic.Concat(_engine().StartupArguments(routing)).ToArray();
+            if (hdr.Count > 0) try { vlc = new LibVLC(routed.Concat(hdr).ToArray()); } catch (VLCException) { }
+            if (vlc is null) try { vlc = new LibVLC(routed); } catch (VLCException) { }   // refused: original routing
+            if (vlc is not null) ActiveRouting = string.Join(' ', routing.RemapArguments());
+        }
+        if (vlc is null && hdr.Count > 0) try { vlc = new LibVLC(audio.Concat(hdr).ToArray()); } catch (VLCException) { }   // refused: carry on without it
         if (vlc is null) try { vlc = new LibVLC(audio); } catch (VLCException) { vlc = new LibVLC(basic); }   // a refused option must never stop VEXORA from starting
         _vlc = vlc;
         Native = new MediaPlayer(_vlc) { EnableKeyInput = false, EnableMouseInput = false };
@@ -220,6 +230,24 @@ public sealed class VlcPlayer : IPlayer
             _eq?.Dispose(); _eq = eq;
             return r;
         }
+        catch { return false; }
+    }
+
+    // ---- channel mode and routing (Phase 7N) ----
+    public bool RoutingAvailable { get; }
+    public string ActiveRouting { get; } = "";
+    public ChannelMode ChannelMode
+    {
+        get
+        {
+            try { var mode = (ChannelMode)(int)Native.Channel; return Enum.IsDefined(mode) ? mode : ChannelMode.Original; }
+            catch { return ChannelMode.Original; }
+        }
+    }
+    public bool SetChannelMode(ChannelMode mode)
+    {
+        if (mode == ChannelMode.Original || !Enum.IsDefined(mode)) return false;
+        try { return Native.SetChannel((AudioOutputChannel)(int)mode); }
         catch { return false; }
     }
 

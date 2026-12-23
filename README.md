@@ -324,6 +324,13 @@ Limitations:
 
 Video Effects > HDR output: Automatic (default) or Force SDR (`--d3d11-hdr-mode=never`). Playback only, Direct3D11 output only, applied after restarting VEXORA. No in-app HDR detection, because LibVLC 3 does not report it. Picture quality has not been verified on HDR hardware. Convert, Trim and Burn Subtitles are unaffected.
 
+## Audio mixer (Phase 7N)
+Open it with **Audio > Audio Mixer...**.
+
+- **Channel mode (live):** Original, Stereo, Reverse Stereo, Left, Right, Dolby Surround. The choice is saved and reapplied to each new media. LibVLC 3 has no "back to automatic" call, so choosing Original re-opens the current media (live streams pick it up on the next media). Dolby Surround only flags the stream as surround-encoded and may sound the same.
+- **Speaker routing (restart required):** sends source channels to other speakers using LibVLC's `remap` filter. Shown as unavailable if the plugin is not in the build. It is combined with volume normalization, and also reaches the visualizer's analysis audio.
+- **Limits:** no per-speaker volume, centre or LFE boost, and no 5.1/7.1 upmixing. Audible output depends on the source layout and the Windows audio device. Multi-channel output has not been verified on hardware.
+
 ## Movie & TV recognition (Phase 7L, core only)
 
 Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.

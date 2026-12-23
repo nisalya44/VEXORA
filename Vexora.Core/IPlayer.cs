@@ -61,6 +61,14 @@ public interface IPlayer : IDisposable
     IReadOnlyList<string> EqPresets { get; }
     EqSettings? EqPreset(int index);
     bool ApplyEqualizer(EqSettings? eq);   // null or Enabled=false removes the equalizer
+    // --- Phase 7N: channel mode and speaker routing ---
+    /// <summary>The mode the audio output reports; Original when nothing is forced or no audio is open.</summary>
+    ChannelMode ChannelMode { get; }
+    /// <summary>Forces a mode on the current audio output. Original cannot be set: it returns with the next media.</summary>
+    bool SetChannelMode(ChannelMode mode);
+    bool RoutingAvailable { get; }
+    /// <summary>The routing options LibVLC was started with ("" = original routing).</summary>
+    string ActiveRouting { get; }
     IReadOnlyList<AudioDeviceInfo> AudioDevices { get; }
     string? CurrentAudioDevice { get; }
     bool SetAudioDevice(string id);
