@@ -4,12 +4,16 @@ import { gateway, upstream, MAX_BYTES } from "./handler.js";
 
 console.warn = () => {};
 const TOKEN = "secret-token-value";
-const allow = { limit: async () => ({ success: true }) };
-const env = { TMDB_TOKEN: TOKEN, SEARCH_LIMITER: allow, DETAILS_LIMITER: allow };
+const HMAC = "test-only-hmac-secret-0123456789abcdef";
+const limiter = (hit = async () => ({ allowed: true })) => ({ getByName: (name) => ({ hit: (kind) => hit(kind, name) }) });
+const env = { TMDB_TOKEN: TOKEN, RATE_LIMIT_HMAC_SECRET: HMAC, RATE_LIMITER: limiter() };
 const search = '{"results":[]}';
 
+const request = (path, { headers, ...init } = {}) =>
+  new Request("https://proxy.test" + path, { ...init, headers: { "CF-Connecting-IP": "203.0.113.7", ...headers } });
+
 function call(path, { fetcher = async () => new Response(path.startsWith("/search") ? search : '{"id":5}'), init, vars = env, timeout } = {}) {
-  return gateway(new Request("https://proxy.test" + path, init), vars, (p) => upstream(p, vars, fetcher, timeout));
+  return gateway(request(path, init), vars, (p) => upstream(p, vars, fetcher, timeout));
 }
 
 test("valid searches and details reach only TMDb, with the token and no client headers", async () => {
@@ -41,20 +45,47 @@ test("bad input never reaches TMDb", async () => {
   }
 });
 
-test("rate limiting picks the right bucket and key, and fails closed", async () => {
-  const keys = [];
-  const deny = { limit: async ({ key }) => { keys.push(key); return { success: false }; } };
-  const vars = { ...env, SEARCH_LIMITER: deny };
-  const limited = await call("/search/movie?query=a", { vars, init: { headers: { "CF-Connecting-IP": "203.0.113.7" } } });
+test("the limiter gets an HMAC name and the right kind; 429 carries Retry-After", async () => {
+  const seen = [];
+  const vars = { ...env, RATE_LIMITER: limiter(async (kind, name) => { seen.push([kind, name]); return { allowed: false, retryAfter: 17 }; }) };
+  const limited = await call("/search/movie?query=a", { vars });
   assert.equal(limited.status, 429);
-  assert.deepEqual(await limited.json(), { error: "rate_limited" });
-  await call("/search/movie?query=a", { vars });
-  await call("/search/movie?query=a", { vars, init: { headers: { "CF-Connecting-IP": "junk value" } } });
-  assert.deepEqual(keys, ["203.0.113.7", "unknown", "unknown"]);
-  assert.equal((await call("/movie/5", { vars })).status, 200);
-  assert.equal((await call("/movie/5", { vars: { TMDB_TOKEN: TOKEN } })).status, 503);
-  const broken = { limit: async () => { throw new Error("x"); } };
-  assert.equal((await call("/movie/5", { vars: { ...env, DETAILS_LIMITER: broken } })).status, 503);
+  assert.equal(limited.headers.get("Retry-After"), "17");
+  assert.equal(limited.headers.get("Cache-Control"), "no-store");
+  await call("/movie/5", { vars, init: { headers: { "X-Forwarded-For": "198.51.100.1" } } });
+  assert.deepEqual(seen.map(([kind]) => kind), ["search", "details"]);
+  assert.match(seen[0][1], /^[0-9a-f]{64}$/);
+  assert.equal(seen[0][1], seen[1][1]); // X-Forwarded-For changes nothing
+});
+
+test("missing or broken enforcement fails closed with 503, without leaking the IP", async () => {
+  const logs = [];
+  console.warn = (line) => logs.push(line);
+  const boom = async () => { throw new Error("storage failed for 203.0.113.7"); };
+  const cases = [
+    { vars: { ...env, RATE_LIMITER: undefined } },
+    { vars: { ...env, RATE_LIMIT_HMAC_SECRET: undefined } },
+    { vars: { ...env, RATE_LIMIT_HMAC_SECRET: "short" } },
+    { vars: { ...env, TMDB_TOKEN: HMAC } },
+    { vars: { ...env, RATE_LIMITER: limiter(boom) } },
+    { vars: { ...env, RATE_LIMITER: limiter(async () => undefined) } },
+    { vars: { ...env, RATE_LIMITER: { getByName: () => { throw new Error("unavailable"); } } } },
+    { init: { headers: { "CF-Connecting-IP": "" } } },
+    { init: { headers: { "CF-Connecting-IP": "junk value" } } },
+    { init: { headers: { "CF-Connecting-IP": "", "X-Forwarded-For": "203.0.113.7" } } },
+  ];
+  for (const options of cases) {
+    const fetcher = async () => assert.fail("upstream called");
+    assert.equal((await call("/movie/5", { ...options, fetcher })).status, 503);
+  }
+  console.warn = () => {};
+  assert.equal(logs.length, cases.length);
+  assert.ok(!logs.join().includes("203.0.113.7") && !logs.join().includes(HMAC));
+});
+
+test("invalid requests are rejected before the limiter", async () => {
+  const vars = { ...env, RATE_LIMITER: limiter(async () => assert.fail("counted")) };
+  assert.equal((await call("/movie/abc", { vars })).status, 400);
 });
 
 test("upstream problems give generic, uncached errors without the token", async () => {
@@ -104,7 +135,7 @@ test("equivalent requests normalise to one cache path", async () => {
   const paths = [];
   const forward = async (p) => { paths.push(p); return new Response(); };
   for (const q of ["query=Heat&year=1995", "year=1995&include_adult=true&query=%20Heat%20"]) {
-    await gateway(new Request("https://proxy.test/search/movie?" + q), env, forward);
+    await gateway(request("/search/movie?" + q), env, forward);
   }
   assert.equal(paths[0], paths[1]);
 });

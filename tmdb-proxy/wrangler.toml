@@ -18,20 +18,14 @@ type = "worker"
 [exports.TmdbUpstream.cache]
 enabled = true
 
-# namespace_id must be unique within your Cloudflare account.
-[[ratelimits]]
-name = "SEARCH_LIMITER"
-namespace_id = "7001"
-[ratelimits.simple]
-limit = 30
-period = 60
+# Authoritative per-client rate limits (limiter.js). Secret: RATE_LIMIT_HMAC_SECRET.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "ClientRateLimiter"
 
-[[ratelimits]]
-name = "DETAILS_LIMITER"
-namespace_id = "7002"
-[ratelimits.simple]
-limit = 60
-period = 60
+[exports.ClientRateLimiter]
+type = "durable-object"
+storage = "sqlite"
 
 # Invocation logs record full URLs (search text), so they are off.
 [observability.logs]
