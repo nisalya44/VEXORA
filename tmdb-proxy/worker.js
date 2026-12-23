@@ -12,7 +12,6 @@ export default {
     target.searchParams.set("include_adult", "false");
     const reply = await fetch(target, {
       headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: "application/json" },
-      cf: { cacheTtl: 86400, cacheEverything: true },
     });
     return new Response(reply.body, { status: reply.status, headers: { "Content-Type": "application/json" } });
   },

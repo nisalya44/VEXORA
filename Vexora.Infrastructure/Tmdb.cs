@@ -11,7 +11,7 @@ public sealed class TmdbException(string message) : Exception(message);
 public sealed class TmdbClient
 {
     /// <summary>Address of the deployed tmdb-proxy, ending in "/". Not a secret.</summary>
-    public const string Proxy = "";
+    public const string Proxy = "https://vexora-tmdb.nisalya.workers.dev/";
 
     private readonly HttpClient _http;
     private readonly string _token;
