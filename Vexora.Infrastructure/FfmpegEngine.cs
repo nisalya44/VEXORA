@@ -73,6 +73,22 @@ public sealed class FfmpegEngine : IConversionEngine
 
             static double Start(JsonElement root) => root.TryGetProperty("format", out var x)
                 && double.TryParse(Text(x, "start_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var at) ? at : 0;
+            static List<MediaChapter> Chapters(JsonElement root)
+            {
+                var list = new List<MediaChapter>();
+                if (!root.TryGetProperty("chapters", out var array)) return list;
+                foreach (var c in array.EnumerateArray())
+                {
+                    var tb = (Text(c, "time_base") ?? "").Split('/');
+                    long? At(string name) => tb.Length == 2 && long.TryParse(tb[0], out var num) && long.TryParse(tb[1], out var den) && den > 0
+                        && c.TryGetProperty(name, out var v) && v.TryGetInt64(out var at) ? ChapterEditRules.ToNs(at, num, den) : null;
+                    var title = c.TryGetProperty("tags", out var t) ? t.EnumerateObject()
+                        .FirstOrDefault(x => x.Name.Equals("title", StringComparison.OrdinalIgnoreCase)) is { Value.ValueKind: JsonValueKind.String } p ? p.Value.GetString() : null : null;
+                    // Unreadable times stay in the list as an invalid chapter, so it is reported instead of dropped.
+                    list.Add(new(At("start") ?? -1, At("end") ?? -1, title ?? ""));
+                }
+                return list;
+            }
             bool video = false, audio = false, cover = false; double? vs = null, asec = null;
             var parts = new List<string>();
             var tracks = new List<AudioTrackInfo>();
@@ -91,6 +107,9 @@ public sealed class FfmpegEngine : IConversionEngine
                 var set = s.TryGetProperty("disposition", out var d)
                     ? d.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.GetInt32() == 1).Select(p => p.Name).ToList()
                     : new List<string>();
+                // FFmpeg 9 also marks cover art in an MP4 with chapters as timed_thumbnails. Written back,
+                // that flag turns the cover into an ordinary video stream.
+                if (set.Contains("attached_pic")) set.Remove("timed_thumbnails");
                 var kind = set.Contains("attached_pic") && type == "video" ? MediaStreamType.AttachedPicture : type switch
                 {
                     "video" => MediaStreamType.Video, "audio" => MediaStreamType.Audio, "subtitle" => MediaStreamType.Subtitle,
@@ -163,7 +182,7 @@ public sealed class FfmpegEngine : IConversionEngine
             return new(video, audio, vs, asec, total, string.Join("  •  ", parts), cover && !video)
             {
                 Streams = all, ChapterCount = doc.RootElement.TryGetProperty("chapters", out var chapters) ? chapters.GetArrayLength() : 0,
-                StartSeconds = Start(doc.RootElement), IsTransportStream = doc.RootElement.TryGetProperty("format", out var kind) && Text(kind, "format_name") == "mpegts",
+                Chapters = Chapters(doc.RootElement), StartSeconds = Start(doc.RootElement), IsTransportStream = doc.RootElement.TryGetProperty("format", out var kind) && Text(kind, "format_name") == "mpegts",
                 AudioTracks = tracks, Tags = fileTags, CoverIndex = coverIndex, CoverCodec = coverCodec,
             };
         }
@@ -216,7 +235,7 @@ public sealed class FfmpegEngine : IConversionEngine
     }
 
     public static IReadOnlyList<string> Arguments(string source, string tempOutput, ConversionPreset p, bool hasCover = false,
-        IReadOnlyDictionary<int, string>? coverFiles = null)
+        IReadOnlyDictionary<int, string>? coverFiles = null, string? chapterFile = null)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file", "-i", "file:" + source };
@@ -228,6 +247,8 @@ public sealed class FfmpegEngine : IConversionEngine
             string? picture = null;
             if (art != null && art.Action != ArtworkAction.Remove) picture = coverFiles![-1];
             if (picture != null && !matroska) a.AddRange(new[] { "-f", art!.Png ? "png_pipe" : "jpeg_pipe", "-i", "file:" + picture });
+            if (remux.Chapters != null)
+                a.AddRange(new[] { "-protocol_whitelist", "file", "-f", "ffmetadata", "-i", "file:" + chapterFile });
             // Input seeking: it has to come before -i.
             if (remux.Clip is { Seek: > 0 } from) a.InsertRange(a.IndexOf("-i"), new[] { "-ss", from.Seek.ToString("0.######", CultureInfo.InvariantCulture) });
             if (remux.Clip is { Trim: > 0 } lead) a.AddRange(new[] { "-ss", lead.Trim.ToString("0.######", CultureInfo.InvariantCulture) });
@@ -252,7 +273,7 @@ public sealed class FfmpegEngine : IConversionEngine
             }
             if (remux.Exact == null) a.AddRange(new[] { "-c", "copy" });
             else a.AddRange(ExactClipRules.CodecArguments(p, remux));
-            a.AddRange(new[] { "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.KeepChapters ? "0" : "-1" });
+            a.AddRange(new[] { "-map_metadata", remux.KeepMetadata ? "0" : "-1", "-map_chapters", remux.Chapters != null ? "1" : remux.KeepChapters ? "0" : "-1" });
             for (int n = 0; n < mapped.Count; n++)
             {
                 var s = mapped[n];
@@ -288,7 +309,7 @@ public sealed class FfmpegEngine : IConversionEngine
                     }
                 }
             if (p.Muxer == "matroska") a.AddRange(new[] { "-default_mode", "passthrough" });
-            if (p.Muxer is "mp4" or "mov" || p.Muxer == "ipod" && (p.Remux.Edit != null || p.Remux.Art != null)) a.AddRange(new[] { "-movflags", "+faststart" });
+            if (p.Muxer is "mp4" or "mov" || p.Muxer == "ipod" && (p.Remux.Edit != null || p.Remux.Art != null || p.Remux.Chapters != null)) a.AddRange(new[] { "-movflags", "+faststart" });
         }
         else if (p.AudioStream is { } stream)
         {
@@ -317,6 +338,7 @@ public sealed class FfmpegEngine : IConversionEngine
         double done = 0; double? speed = null;
         bool cover = preset.FromAudio && (await ProbeAsync(source, ct).ConfigureAwait(false))?.HasCover == true;
         var covers = new Dictionary<int, string>();
+        var chapterFile = preset.Remux?.Chapters != null ? tempOutput + ".chapters.txt" : null;
         try
         {
             if (preset.Remux?.Art?.Edit is { Image: { } chosen } change)
@@ -327,7 +349,7 @@ public sealed class FfmpegEngine : IConversionEngine
                 covers[-1] = tempOutput + (change.Png ? ".art.png" : ".art.jpg");
                 await File.WriteAllBytesAsync(covers[-1], data, ct).ConfigureAwait(false);
             }
-            if (preset.Remux is { } plan && (plan.Edit != null || plan.Art != null) && preset.Muxer is "matroska" or "webm")
+            if (preset.Remux is { } plan && (plan.Edit != null || plan.Art != null || plan.Chapters != null) && preset.Muxer is "matroska" or "webm")
                 foreach (var art in plan.Streams.Where(s => s.IsAttachedPicture && s.Index != plan.Art?.Edit.Target))
                 {
                     var i = art.Index.ToString(CultureInfo.InvariantCulture);
@@ -337,7 +359,9 @@ public sealed class FfmpegEngine : IConversionEngine
                         "-map", "0:" + i, "-c", "copy", "-frames:v", "1", "-update", "1", "-f", "image2", "-y", "file:" + file }, null, ct).ConfigureAwait(false);
                     if (got.Code != 0) return new(false, "The cover art could not be preserved. " + LastLines(got.Code, got.Err));
                 }
-            var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover, covers), line =>
+            if (preset.Remux?.Chapters is { } chapters)
+                await File.WriteAllTextAsync(chapterFile!, ChapterEditRules.Export(chapters.Chapters), new System.Text.UTF8Encoding(false), ct).ConfigureAwait(false);
+            var r = await RunAsync(_ffmpeg, Arguments(source, tempOutput, preset, cover, covers, chapterFile), line =>
             {
                 ConversionRules.ReadProgressLine(line, ref done, ref speed, out bool end);
                 if (end) progress(done, speed);
@@ -346,7 +370,7 @@ public sealed class FfmpegEngine : IConversionEngine
         }
         finally
         {
-            foreach (var file in covers.Values)
+            foreach (var file in covers.Values.Append(chapterFile).OfType<string>())
                 try { File.Delete(file); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a leftover temporary picture is harmless */ }
         }
@@ -382,7 +406,9 @@ public sealed class FfmpegEngine : IConversionEngine
     private static async Task<(int Code, string Out, string Err)> RunAsync(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            // FFmpeg and FFprobe write UTF-8; the Windows default code page would garble titles and tags.
+            StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8 };
         foreach (var a in args) psi.ArgumentList.Add(a);      // no shell, no quoting problems
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start " + Path.GetFileName(exe));
         using var kill = ct.Register(() => { try { process.Kill(true); } catch { /* already gone */ } });

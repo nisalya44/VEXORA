@@ -387,6 +387,31 @@ public sealed class ConversionQueueService
         return (job, null);
     }
 
+    /// <summary>Queues a chapter edit that writes a new "_chapters" copy.</summary>
+    public (ConversionJob? Job, string? Error) AddChapters(string source, SourceProbe probe, IReadOnlyList<MediaChapter> wanted, string folder)
+    {
+        if (ChapterEditRules.FormatFor(source) is not { } format) return (null, "Chapters cannot be edited in this file type.");
+        var settings = new RemuxSettings { Streams = MetadataRules.Streams(format, probe).Select(RemuxStreamPick.From).ToArray(),
+            Chapters = new(probe.Chapters.ToArray(), ChapterEditRules.Named(wanted)) };
+        if (ChapterEditRules.Plan(format, settings, probe).Error is { } why) return (null, why);
+        if (!File.Exists(source)) return (null, "The source file was not found.");
+        if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
+        ConversionJob job;
+        lock (_gate)
+        {
+            if (_jobs.Any(j => Active(j) && j.Remux?.Chapters is { } old && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                    && old.Wanted.SequenceEqual(settings.Chapters.Wanted)
+                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+                return (null, "That change is already in the queue.");
+            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_chapters", format.Extension),
+                PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+            _jobs.Add(job);
+            Save();
+        }
+        Changed?.Invoke();
+        return (job, null);
+    }
+
     /// <summary>Queues a cover art change that writes a new "_cover" copy.</summary>
     public (ConversionJob? Job, string? Error) AddArtwork(string source, SourceProbe probe, ArtworkEdit edit, string folder)
     {
@@ -689,10 +714,10 @@ public sealed class ConversionQueueService
         if (ct.IsCancellationRequested || engine == null || caps == null) return new(ConversionState.Cancelled, "Conversion cancelled.");
         try
         {
-            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).Concat(MetadataRules.Formats).Concat(ArtworkRules.Formats).FirstOrDefault(p => p.Id == job.PresetId);
+            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).Concat(MetadataRules.Formats).Concat(ArtworkRules.Formats).Concat(ChapterEditRules.Formats).FirstOrDefault(p => p.Id == job.PresetId);
             if (preset == null) return new(ConversionState.Failed, "This format is no longer available in VEXORA.");
             bool custom = job.Encoding != null && EncodingRules.Applies(preset);   // the service checks these
-            bool available = MetadataRules.IsTagPreset(preset) || ArtworkRules.IsArtPreset(preset) ? caps.Muxers.Contains(preset.Muxer)
+            bool available = MetadataRules.IsTagPreset(preset) || ArtworkRules.IsArtPreset(preset) || ChapterEditRules.IsChapterPreset(preset) ? caps.Muxers.Contains(preset.Muxer)
                 : ConversionPresets.Available(caps).Concat(RemuxRules.Available(caps)).Contains(preset);
             if (!custom && !available)
                 return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");

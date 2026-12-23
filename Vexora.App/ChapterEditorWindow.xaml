@@ -1,0 +1,51 @@
+<Window x:Class="Vexora.App.ChapterEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Chapters" Width="760" Height="720" MinWidth="620" MinHeight="520" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
+  <DockPanel Margin="16">
+    <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="CHAPTER EDITOR  •  saves a new copy, no re-encoding" Style="{DynamicResource SectionLabel}"/>
+      <DockPanel Margin="0,8,0,0">
+        <Button x:Name="OpenButton" DockPanel.Dock="Right" Content="Open file..." Style="{DynamicResource PillButton}" Click="SelectFile"/>
+        <TextBox x:Name="SourceBox" IsReadOnly="True" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
+      </DockPanel>
+      <TextBlock x:Name="DurationText" Margin="0,8,0,4" Foreground="{DynamicResource Muted}"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom">
+      <Grid Margin="0,8,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="170"/><ColumnDefinition Width="170"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="Title"/><TextBlock Grid.Column="1" Text="Start (HH:MM:SS.mmm)"/><TextBlock Grid.Column="2" Text="End (HH:MM:SS.mmm)"/>
+        <TextBox x:Name="TitleBox" Grid.Row="1" Margin="0,2,8,0"/>
+        <TextBox x:Name="StartBox" Grid.Row="1" Grid.Column="1" Margin="0,2,8,0"/>
+        <TextBox x:Name="EndBox" Grid.Row="1" Grid.Column="2" Margin="0,2,8,0"/>
+        <Button Grid.Row="1" Grid.Column="3" Content="Apply" IsDefault="True" Style="{DynamicResource PillButton}" Click="Apply"/>
+      </Grid>
+      <WrapPanel x:Name="Tools" Margin="0,8,0,0">
+        <TextBox x:Name="AddBox" Width="110" Text="00:00:00.000" VerticalContentAlignment="Center" ToolTip="Time for the new chapter"/>
+        <Button Content="Add at time" Style="{DynamicResource PillButton}" Click="AddChapter"/>
+        <Button Content="Remove" Style="{DynamicResource PillButton}" Click="RemoveChapter"/>
+        <Button Content="Move earlier" Style="{DynamicResource PillButton}" Click="MoveEarlier"/>
+        <Button Content="Move later" Style="{DynamicResource PillButton}" Click="MoveLater"/>
+        <Button Content="Close gaps" Style="{DynamicResource PillButton}" Click="CloseGaps"/>
+        <Button Content="Jump to start" Style="{DynamicResource PillButton}" Click="JumpTo"/>
+        <Button Content="Import..." Style="{DynamicResource PillButton}" Click="Import"/>
+        <Button Content="Export..." Style="{DynamicResource PillButton}" Click="Export"/>
+      </WrapPanel>
+      <TextBlock Text="DESTINATION FOLDER" Style="{DynamicResource SectionLabel}" Margin="0,10,0,0"/>
+      <DockPanel Margin="0,4,0,0">
+        <Button DockPanel.Dock="Right" Content="Choose..." Style="{DynamicResource PillButton}" Click="BrowseFolder"/>
+        <TextBox x:Name="FolderBox" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
+      </DockPanel>
+      <ProgressBar x:Name="Bar" Height="6" Margin="0,10,0,0" Maximum="100"/>
+      <TextBlock x:Name="Status" Margin="0,8,0,0" MaxHeight="90" TextWrapping="Wrap"/>
+      <WrapPanel HorizontalAlignment="Right" Margin="0,10,0,0">
+        <Button Content="Close" Style="{DynamicResource PillButton}" IsCancel="True"/>
+        <Button Content="Open queue" Style="{DynamicResource PillButton}" Click="ShowQueue"/>
+        <Button x:Name="SaveButton" Content="Save copy" Style="{DynamicResource PillButton}" Click="Save" IsEnabled="False"/>
+      </WrapPanel>
+    </StackPanel>
+    <ListBox x:Name="List" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Text}"
+             ItemContainerStyle="{DynamicResource PlaylistItem}" HorizontalContentAlignment="Stretch" SelectionChanged="Selected"/>
+  </DockPanel>
+</Window>
