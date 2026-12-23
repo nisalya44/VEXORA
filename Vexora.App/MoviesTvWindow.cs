@@ -19,9 +19,10 @@ public sealed partial class MoviesTvWindow : Window
     private readonly Action<string> _play;
     private List<LibraryRow> _rows;
     private readonly Func<string, double> _progress;
+    private readonly bool _lowEnd;
     private readonly Func<LibraryRow, Task> _favorite;
     private readonly ComboBox _season = new() { Width = 130, Height = 28, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly Image _poster = new() { MaxHeight = 280, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly Image _poster = new() { MaxHeight = 240, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap };
     private List<ParsedTitle> _titles = new();
     private readonly ComboBox _view = new() { Width = 130, Height = 28 };
@@ -31,13 +32,13 @@ public sealed partial class MoviesTvWindow : Window
     private readonly TextBlock _note = new() { Margin = new Thickness(0, 8, 0, 8), TextWrapping = TextWrapping.Wrap };
 
     public MoviesTvWindow(IReadOnlyList<LibraryRow> rows, string dataDirectory, Action<string> play,
-        Func<string, double> progress, Func<LibraryRow, Task> favorite)
+        Func<string, double> progress, Func<LibraryRow, Task> favorite, bool lowEnd = false)
     {
-        _data = dataDirectory; _play = play; _progress = progress; _favorite = favorite;
+        _lowEnd = lowEnd; _data = dataDirectory; _play = play; _progress = progress; _favorite = favorite;
         _rows = rows.Where(r => r.IsVideo && !r.IsMissing).ToList();
         _store = new TitleRecordStore(Path.Combine(dataDirectory, "titles.json"));
         _records = _store.Load();
-        Title = "Movies and TV Shows"; Width = 940; Height = 580; MinWidth = 820; MinHeight = 360;
+        Title = "Movies and TV Shows"; Width = 1100; Height = 680; MinWidth = 820; MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Bg"); SetResourceReference(ForegroundProperty, "Text");
         _list.SetResourceReference(ForegroundProperty, "Text");
@@ -62,21 +63,29 @@ public sealed partial class MoviesTvWindow : Window
         Add("Reset to automatic", () => { if (Selected is { } t) Change(t.Path, r => r.Correction = null); });
 
         Add("Search online", SearchOnline);
-        Add("Clear online match", () => { if (Selected is { } t) { new OnlineMatchStore(_data).Set(Key(t), null); Show_(); } });
+        Add("Refresh metadata", RefreshMetadata);
+        Add("Refresh artwork", RefreshArtwork);
+        Add("Choose poster", () => ChooseImage(backdrop: false));
+        Add("Choose backdrop", () => ChooseImage(backdrop: true));
+        Add("Load season info", LoadSeason);
+        Add("Clear online match", ClearOnline);
 
         var bottom = new StackPanel(); bottom.Children.Add(_note); bottom.Children.Add(buttons);
         var root = new DockPanel { Margin = new Thickness(20) };
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
         root.Children.Add(top); root.Children.Add(bottom);
-        var side = new StackPanel { Width = 200, Margin = new Thickness(12, 0, 0, 0) };
-        side.Children.Add(_poster); side.Children.Add(_details);
-        DockPanel.SetDock(side, Dock.Right); root.Children.Add(side); root.Children.Add(_list);
+        var side = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+        foreach (var part in new UIElement[] { _backdrop, _heading, _poster, _online, _episodes, _details }) side.Children.Add(part);
+        var scroll = new ScrollViewer { Content = side, Width = 360, Margin = new Thickness(12, 0, 0, 0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        SizeChanged += (_, e) => scroll.Width = Math.Clamp(e.NewSize.Width * 0.34, 260, 440);
+        DockPanel.SetDock(scroll, Dock.Right); root.Children.Add(scroll); root.Children.Add(_list);
         Content = root;
 
         _view.SelectionChanged += (_, _) => Show_();
         _series.SelectionChanged += (_, _) => { FillSeasons(); Show_(); };
         _season.SelectionChanged += (_, _) => Show_();
-        _list.SelectionChanged += (_, _) => { ShowDetails(); ShowOnline(); };
+        _list.SelectionChanged += (_, _) => ShowSide();
         _search.TextChanged += (_, _) => Show_();
         _list.MouseDoubleClick += (_, _) => Play(Selected);
         Reload();
@@ -184,6 +193,7 @@ public sealed partial class MoviesTvWindow : Window
         _list.ItemsSource = entries;
         _note.Text = tv && Series is { } s ? $"Series: {s.Episodes.Count(e => Watched(e.Path))} of {s.Episodes.Count} files watched. Shown: {entries.Count(e => Watched(e.Title.Path))} of {entries.Count}."
             : entries.Count == 0 ? (_rows.Count == 0 ? "No videos in the Library yet. Add a video folder there first." : "Nothing in this view. Check the other views or clear the search.") : $"{entries.Count} videos";
+        ShowSide();
     }
 
     /// <summary>Picks up watched marks saved while the window is open.</summary>

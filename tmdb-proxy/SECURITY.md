@@ -4,6 +4,7 @@
 
 ## Behaviour
 - Routes: `GET /search/movie`, `/search/tv`, `/movie/{id}`, `/tv/{id}`, `/health`. Other routes get 404, other methods 405.
+- Phase 7Q adds `GET /tv/{id}/season/{0-999}` (no parameters) and, on `/movie/{id}` and `/tv/{id}`, exactly `append_to_response=images` with optional `include_image_language=en,null`. Both count against the details limit and are cached for 24 hours.
 - IDs are 1 to 2147483647. Search needs `query` (1-200 characters, no control characters). Optional `year` (movie) or `first_air_date_year` (TV), 1870 to current year + 10. `include_adult` is accepted and always sent as `false`. Other or repeated parameters get 400.
 - Upstream is only `https://api.themoviedb.org`. Redirects are rejected, no client header is forwarded, timeout 8 s, response limit 2,000,000 bytes (header and streamed), JSON shape checked.
 - Errors are `{"error":"code"}` with `no-store`. Upstream 404 stays 404, 429 stays 429, 401/403/5xx and bad responses become 502, timeouts 504.

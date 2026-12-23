@@ -106,4 +106,11 @@ describe("ClientRateLimiter", () => {
     expect(await c.statuses(DETAILS, 61)).toEqual(expected(60, 1));
     expect(upstreamCalls).toBeLessThanOrEqual(60);
   });
+
+  it("counts image and season lookups against the details limit", async () => {
+    vi.stubGlobal("fetch", async () => new Response('{"season_number":1,"episodes":[]}'));
+    const c = await client();
+    expect(await c.statuses("/tv/1/season/1", 60)).toEqual(expected(60, 0));
+    expect(await c.statuses("/movie/5?append_to_response=images", 1)).toEqual([429]);
+  });
 });

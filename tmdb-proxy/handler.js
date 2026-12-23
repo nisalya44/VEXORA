@@ -20,18 +20,26 @@ export function parse(url, now = new Date()) {
   const bad = (code) => ({ error: reply(400, code) });
   const search = /^\/search\/(movie|tv)$/.exec(url.pathname);
   const details = /^\/(movie|tv)\/([1-9]\d{0,9})$/.exec(url.pathname);
-  if (!search && !(details && Number(details[2]) <= MAX_ID)) {
+  const season = /^\/tv\/([1-9]\d{0,9})\/season\/(?:0|[1-9]\d{0,2})$/.exec(url.pathname);
+  if (!search && !(details && Number(details[2]) <= MAX_ID) && !(season && Number(season[1]) <= MAX_ID)) {
     return /^\/(movie|tv)\/[^/]*$/.test(url.pathname) ? bad("invalid_id") : { error: reply(404, "not_found") };
   }
 
   const yearName = search?.[1] === "tv" ? "first_air_date_year" : "year";
-  const names = search ? ["query", yearName, "include_adult"] : [];
+  const names = search ? ["query", yearName, "include_adult"] : details ? ["append_to_response", "include_image_language"] : [];
   const params = new Map();
   for (const [name, value] of url.searchParams) {
     if (!names.includes(name) || params.has(name)) return bad("invalid_parameter");
     params.set(name, value);
   }
-  if (details) return { kind: "details", path: url.pathname };
+  if (season) return { kind: "details", path: url.pathname };
+  if (details) {
+    // Only the exact image request VEXORA makes; anything else would be a free pass to more TMDb data.
+    if (params.size === 0) return { kind: "details", path: url.pathname };
+    if (params.get("append_to_response") !== "images") return bad("invalid_parameter");
+    if ((params.get("include_image_language") ?? "en,null") !== "en,null") return bad("invalid_parameter");
+    return { kind: "details", path: `${url.pathname}?${new URLSearchParams({ append_to_response: "images", include_image_language: "en,null" })}` };
+  }
 
   const query = (params.get("query") ?? "").trim();
   if (!query || [...query].length > 200 || /\p{Cc}/u.test(query)) return bad("invalid_query");
@@ -112,6 +120,13 @@ async function readCapped(response) {
   return new Blob(chunks).arrayBuffer();
 }
 
+function validShape(path, json) {
+  if (path.startsWith("/search/")) return Array.isArray(json?.results);
+  if (path.includes("/season/")) return Number.isInteger(json?.season_number) && Array.isArray(json.episodes);
+  if (!Number.isInteger(json?.id)) return false;
+  return !path.includes("append_to_response=images") || (Array.isArray(json.images?.posters) && Array.isArray(json.images?.backdrops));
+}
+
 // path comes from parse(). No incoming header is ever forwarded.
 export async function upstream(path, env, fetcher = fetch, timeoutMs = TIMEOUT_MS) {
   const kind = path.startsWith("/search/") ? "search" : "details";
@@ -135,7 +150,7 @@ export async function upstream(path, env, fetcher = fetch, timeoutMs = TIMEOUT_M
     const body = await readCapped(response);
     if (body === null) return fail("upstream_too_large", 502, "upstream_error");
     const json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    const valid = kind === "search" ? Array.isArray(json?.results) : Number.isInteger(json?.id);
+    const valid = validShape(path, json);
     if (!valid) return fail("upstream_invalid", 502, "upstream_error");
     return new Response(body, {
       headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${TTL[kind]}`, "X-Content-Type-Options": "nosniff" },
