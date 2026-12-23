@@ -340,7 +340,15 @@ Offline filename parsing, series/season grouping, next unwatched episode, and se
 ## Online movie and TV details (Phase 7O, core)
 In Movies and TV Shows, select a title and choose **Search online**. No key is needed: requests go through the proxy in `tmdb-proxy/`, which holds the token. Maintainers: see [tmdb-proxy/SECURITY.md](tmdb-proxy/SECURITY.md) for testing, deployment and the verification checklist, and set `TmdbClient.Proxy`. The proxy allows each IP address 30 searches and 60 detail lookups per minute. Nothing is requested until you search. Matches and posters are cached locally and work offline.
 
-Limits: no backdrops, season or episode details, or artwork refresh yet. A renamed movie file needs matching again.
+## Advanced movies and TV (Phase 7Q)
+- **Details:** original title, overview, release or air dates, genres, runtime or season and episode counts, language, rating and votes.
+- **Artwork:** backdrop and poster in the side panel. **Choose poster** / **Choose backdrop** offer up to 12 images (6 in Low-end PC mode, which also hides backdrops and episode stills).
+- **Seasons and episodes:** select an episode or season and press **Load season info** for the overview, season poster, and each local episode's name, air date, runtime, rating and still. Episodes without a TMDb record are shown as such.
+- **Refresh metadata** re-reads the matched record and keeps your images. **Refresh artwork** downloads the images again and keeps the ones you chose.
+- **Renamed movies** keep their match when title and year are still recognisable and point to one TMDb record. Otherwise search again.
+- **Offline:** details and images are stored under the VEXORA data folder (`tmdb-matches.json`, `tmdb-cache/`, `tmdb-art/`). Nothing is requested until you press a button, and a failed refresh keeps what you have. Local posters remain the fallback.
+
+Limits: watched marks and manual corrections still follow the file path, so renaming a file loses them. Absolute episode numbering is not mapped to seasons. Season posters cannot be chosen manually. Images are limited to English and language-neutral ones. The proxy caches details for 24 hours, so a refresh may not show newer TMDb changes until then. Replies over 2 MB (very long seasons) are rejected.
 
 ## TMDb attribution
 Online movie and TV details and posters come from the TMDB API. The notice and logo are shown under **Help > About VEXORA**.

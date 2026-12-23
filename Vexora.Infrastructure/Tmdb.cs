@@ -1,9 +1,42 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 namespace Vexora.Infrastructure;
 
 public sealed record OnlineMatch(int Id, bool Tv, string Title, string Date, string Overview, string? Poster,
-    double Rating = 0, string Extra = "");
+    double Rating = 0, string Extra = "")
+{
+    public string OriginalTitle { get; init; } = "";
+    public string Genres { get; init; } = "";
+    public string Language { get; init; } = "";
+    public string EndDate { get; init; } = "";
+    public int Runtime { get; init; }
+    public int Votes { get; init; }
+    public int Seasons { get; init; }
+    public int Episodes { get; init; }
+    public string? Backdrop { get; init; }
+    public bool PosterChosen { get; init; }
+    public bool BackdropChosen { get; init; }
+    public string? Identity { get; init; }
+
+    /// <summary>Applies a re-fetched record. Selected images stay, unless new artwork was asked for and the user never chose one.</summary>
+    public OnlineMatch Refreshed(OnlineMatch fresh, bool newArtwork) => fresh with
+    {
+        Identity = Identity, PosterChosen = PosterChosen, BackdropChosen = BackdropChosen,
+        Poster = newArtwork && !PosterChosen ? fresh.Poster ?? Poster : Poster ?? fresh.Poster,
+        Backdrop = newArtwork && !BackdropChosen ? fresh.Backdrop ?? Backdrop : Backdrop ?? fresh.Backdrop,
+    };
+}
+
+public sealed record ArtworkOptions(List<string> Posters, List<string> Backdrops, Dictionary<int, string> SeasonPosters);
+
+public sealed record EpisodeInfo(int Number, string Name, string Overview, string AirDate, int Runtime, double Rating, string? Still);
+
+public sealed record SeasonInfo(int Number, string Name, string Overview, string AirDate, string? Poster, List<EpisodeInfo> Episodes)
+{
+    /// <summary>The record for a local episode number, or null. Nothing is guessed.</summary>
+    public EpisodeInfo? Episode(int number) => Episodes.FirstOrDefault(e => e.Number == number);
+}
 
 public sealed class TmdbException(string message) : Exception(message);
 
@@ -37,33 +70,95 @@ public sealed class TmdbClient
             ? list.EnumerateArray().Select(e => Parse(e, tv)).ToList() : [];
     }
 
-    public async Task<OnlineMatch> Details(OnlineMatch m, CancellationToken ct = default)
+    /// <summary>Full record and image choices for a known TMDb id, in one request.</summary>
+    public async Task<(OnlineMatch Match, ArtworkOptions Art)> Details(OnlineMatch m, CancellationToken ct = default)
     {
-        using var doc = await Get($"{(m.Tv ? "tv" : "movie")}/{m.Id}", ct);
+        using var doc = await Get($"{(m.Tv ? "tv" : "movie")}/{m.Id}?append_to_response=images&include_image_language=en,null", ct);
         var e = doc.RootElement;
-        var genres = e.TryGetProperty("genres", out var g) ? string.Join(", ", g.EnumerateArray().Select(x => Text(x, "name"))) : "";
+        if (e.ValueKind != JsonValueKind.Object || Number(e, "id") != m.Id) throw new TmdbException("TMDb sent an unexpected reply.");
+        var genres = string.Join(", ", Items(e, "genres").Select(x => Text(x, "name")));
         var length = m.Tv ? $"{Number(e, "number_of_seasons")} seasons, {Number(e, "number_of_episodes")} episodes"
                           : $"{Number(e, "runtime")} min";
         var original = Text(e, m.Tv ? "original_name" : "original_title");
-        return Parse(e, m.Tv) with { Extra = $"{genres}\n{length} · {Text(e, "original_language")}\nOriginal title: {original}" };
+        var language = Text(e, "original_language");
+        var match = Parse(e, m.Tv) with
+        {
+            Extra = $"{genres}\n{length} · {language}\nOriginal title: {original}",
+            OriginalTitle = original, Genres = genres, Language = language, Votes = Number(e, "vote_count"),
+            Runtime = Number(e, "runtime"), EndDate = Text(e, "last_air_date"),
+            Seasons = Number(e, "number_of_seasons"), Episodes = Number(e, "number_of_episodes"),
+            Backdrop = ImagePath(e, "backdrop_path"),
+        };
+        var images = e.TryGetProperty("images", out var i) ? i : default;
+        List<string> Paths(string name, string? first) => new[] { first }
+            .Concat(Items(images, name).Select(x => ImagePath(x, "file_path"))).OfType<string>().Distinct().Take(20).ToList();
+        var seasons = new Dictionary<int, string>();
+        foreach (var x in Items(e, "seasons"))
+            if (ImagePath(x, "poster_path") is { } p) seasons[Number(x, "season_number")] = p;
+        return (match, new ArtworkOptions(Paths("posters", match.Poster), Paths("backdrops", match.Backdrop), seasons));
     }
 
-    /// <summary>Returns the cached poster path, downloading it only once. Null when unavailable.</summary>
-    public async Task<string?> Poster(string? poster, string cache, CancellationToken ct = default)
+    public async Task<SeasonInfo> Season(int series, int number, CancellationToken ct = default)
     {
-        if (poster is null || !System.Text.RegularExpressions.Regex.IsMatch(poster, @"^/[A-Za-z0-9_-]+\.(jpg|png)$")) return null;
-        var file = Path.Combine(cache, poster[1..]);
-        if (File.Exists(file)) return file;
+        using var doc = await Get($"tv/{series}/season/{number}", ct);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("episodes", out var list) || list.ValueKind != JsonValueKind.Array
+            || !e.TryGetProperty("season_number", out var n) || !n.TryGetInt32(out var found) || found != number)
+            throw new TmdbException("TMDb sent an unexpected reply.");
+        var episodes = list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => new EpisodeInfo(
+            Number(x, "episode_number"), Text(x, "name"), Text(x, "overview"), Text(x, "air_date"), Number(x, "runtime"),
+            Real(x, "vote_average"), ImagePath(x, "still_path"))).ToList();
+        return new(number, Text(e, "name"), Text(e, "overview"), Text(e, "air_date"), ImagePath(e, "poster_path"), episodes);
+    }
+
+    public const int MaxImageBytes = 5_000_000;
+    private static readonly string[] Sizes = ["w185", "w300", "w342", "w780", "w1280"];
+
+    public static bool IsImagePath(string? path) => path is not null && Regex.IsMatch(path, @"^/[A-Za-z0-9_-]+\.(jpg|png)\z");
+
+    /// <summary>Where an image is cached, or null for a path or size that is not allowed. w342 posters keep their old place.</summary>
+    public static string? ImageFile(string? path, string size, string cache) => !IsImagePath(path) || !Sizes.Contains(size) ? null
+        : size == "w342" ? Path.Combine(cache, path![1..]) : Path.Combine(cache, size, path![1..]);
+
+    public Task<string?> Poster(string? poster, string cache, CancellationToken ct = default) => Image(poster, "w342", cache, false, ct);
+
+    /// <summary>Downloads once, unless refreshing. A failed refresh keeps the old file. Null when unavailable.</summary>
+    public async Task<string?> Image(string? path, string size, string cache, bool refresh = false, CancellationToken ct = default)
+    {
+        if (ImageFile(path, size, cache) is not { } file) return null;
+        var existing = File.Exists(file) ? file : null;
+        if (existing is not null && !refresh) return existing;
+        var temp = $"{file}.{Guid.NewGuid():N}.tmp";
         try
         {
-            var bytes = await _http.GetByteArrayAsync("https://image.tmdb.org/t/p/w342" + poster, ct);
-            Directory.CreateDirectory(cache);
-            await File.WriteAllBytesAsync(file + ".tmp", bytes, ct);
-            File.Move(file + ".tmp", file, true);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            using var response = await _http.GetAsync($"https://image.tmdb.org/t/p/{size}{path}", HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxImageBytes) return existing;
+            using var body = await response.Content.ReadAsStreamAsync(limit.Token);
+            using var bytes = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await body.ReadAsync(buffer, limit.Token)) > 0)
+            {
+                if (bytes.Length + read > MaxImageBytes) return existing;
+                bytes.Write(buffer, 0, read);
+            }
+            var data = bytes.ToArray();
+            // Check the content itself: only real JPEG or PNG data is cached.
+            if (!(data.AsSpan().StartsWith(new byte[] { 0xFF, 0xD8, 0xFF }) || data.AsSpan().StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47 })))
+                return existing;
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllBytesAsync(temp, data, limit.Token);
+            File.Move(temp, file, true);
             return file;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException
-            || ex is OperationCanceledException && !ct.IsCancellationRequested) { return null; }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested) { return existing; }
+        finally
+        {
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     private async Task<JsonDocument> Get(string path, CancellationToken ct)
@@ -74,6 +169,7 @@ public sealed class TmdbClient
             if (_token.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
             using var response = await _http.SendAsync(request, ct);
             if ((int)response.StatusCode == 401) throw new TmdbException("Online lookup is not authorised.");
+            if ((int)response.StatusCode == 404) throw new TmdbException("TMDb has no record for this.");
             if ((int)response.StatusCode == 429) throw new TmdbException("TMDb is busy. Try again shortly.");
             if ((int)response.StatusCode >= 500) throw new TmdbException("TMDb is temporarily unavailable. Try again later.");
             if (!response.IsSuccessStatusCode) throw new TmdbException("TMDb request failed.");
@@ -85,32 +181,13 @@ public sealed class TmdbClient
     }
 
     private static OnlineMatch Parse(JsonElement e, bool tv) => new(Number(e, "id"), tv, Text(e, tv ? "name" : "title"),
-        Text(e, tv ? "first_air_date" : "release_date"), Text(e, "overview"),
-        Text(e, "poster_path") is { Length: > 0 } p ? p : null,
-        e.TryGetProperty("vote_average", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0);
+        Text(e, tv ? "first_air_date" : "release_date"), Text(e, "overview"), ImagePath(e, "poster_path"), Real(e, "vote_average"));
 
+    private static IEnumerable<JsonElement> Items(JsonElement e, string n) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object) : [];
+    private static string? ImagePath(JsonElement e, string n) => Text(e, n) is var p && IsImagePath(p) ? p : null;
     private static string Text(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
     private static int Number(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
-}
-
-/// <summary>Confirmed matches, in their own file so titles.json is never touched.</summary>
-public sealed class OnlineMatchStore(string directory)
-{
-    private readonly string _path = Path.Combine(directory, "tmdb-matches.json");
-
-    public Dictionary<string, OnlineMatch> Load()
-    {
-        try { if (File.Exists(_path)) return new(JsonSerializer.Deserialize<Dictionary<string, OnlineMatch>>(File.ReadAllText(_path))!, StringComparer.OrdinalIgnoreCase); }
-        catch (Exception ex) when (ex is JsonException or IOException) { }
-        return new(StringComparer.OrdinalIgnoreCase);
-    }
-
-    public void Set(string key, OnlineMatch? match)
-    {
-        var all = Load();
-        if (match is null) all.Remove(key); else all[key] = match;
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(_path + ".tmp", JsonSerializer.Serialize(all));
-        File.Move(_path + ".tmp", _path, true);
-    }
+    private static double Real(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
 }

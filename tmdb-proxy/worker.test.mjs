@@ -144,3 +144,33 @@ test("health says nothing about configuration", async () => {
   const response = await call("/health", { vars: {} });
   assert.deepEqual(await response.json(), { status: "ok" });
 });
+
+test("image and season routes are allowlisted, validated and rate limited", async () => {
+  const kinds = [], urls = [];
+  const vars = { ...env, RATE_LIMITER: limiter(async (kind) => { kinds.push(kind); return { allowed: true }; }) };
+  const answers = [
+    ["/movie/5?append_to_response=images&include_image_language=en,null", '{"id":5,"images":{"posters":[],"backdrops":[]}}'],
+    ["/tv/5?append_to_response=images", '{"id":5,"images":{"posters":[],"backdrops":[]}}'],
+    ["/tv/5/season/0", '{"season_number":0,"episodes":[]}'],
+    ["/tv/5/season/12", '{"season_number":12,"episodes":[]}'],
+  ];
+  for (const [path, body] of answers) {
+    const fetcher = async (url) => { urls.push(url); return new Response(body); };
+    assert.equal((await call(path, { vars, fetcher })).status, 200, path);
+    assert.equal((await call(path, { vars, fetcher: async () => new Response('{"id":5}') })).status, 502, "shape " + path);
+  }
+  assert.deepEqual(kinds, Array(8).fill("details"));
+  assert.ok(urls[0].endsWith("/movie/5?append_to_response=images&include_image_language=en%2Cnull"));
+  assert.equal(urls[0].slice(urls[0].indexOf("?")), urls[1].slice(urls[1].indexOf("?")));
+});
+
+test("other image and season requests never reach TMDb", async () => {
+  const fetcher = async () => assert.fail("upstream called");
+  const cases = [
+    ["/movie/5?append_to_response=images,videos", 400], ["/movie/5?include_image_language=en,null", 400],
+    ["/movie/5?append_to_response=images&include_image_language=fr", 400], ["/tv/5/season/1?append_to_response=images", 400],
+    ["/tv/5/season/01", 404], ["/tv/5/season/1000", 404], ["/tv/0/season/1", 404], ["/tv/2147483648/season/1", 404],
+    ["/tv/5/season/1/episode/1", 404], ["/movie/5/season/1", 404], ["/movie/5/images", 404],
+  ];
+  for (const [path, status] of cases) assert.equal((await call(path, { fetcher })).status, status, path);
+});
