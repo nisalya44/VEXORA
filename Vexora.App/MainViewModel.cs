@@ -716,6 +716,8 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand] private void TogglePlaylist() => ShowPlaylist = !ShowPlaylist;
     [RelayCommand] private void SeekForward() => SeekBy(Pb.SeekForwardSeconds);
     [RelayCommand] private void SeekBackward() => SeekBy(-Pb.SeekBackwardSeconds);
+    [RelayCommand] private void SeekForwardShort() => SeekBy(Pb.ShortSeekForwardSeconds);
+    [RelayCommand] private void SeekBackwardShort() => SeekBy(-Pb.ShortSeekBackwardSeconds);
 
     private void SeekBy(int seconds)
     {

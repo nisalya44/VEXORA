@@ -207,10 +207,22 @@
           <TextBlock Text="{Binding SeekForward, StringFormat={}{0} s}" Width="46" TextAlignment="Right" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
          </StackPanel>
         </app:SettingRow>
-        <app:SettingRow Title="Seek backward" BorderThickness="0" Description="How far the 'Seek backward' shortcut jumps.">
+        <app:SettingRow Title="Seek backward" Description="How far the 'Seek backward' shortcut jumps.">
          <StackPanel Orientation="Horizontal">
           <Slider Width="200" Minimum="1" Maximum="120" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding SeekBackward}"/>
           <TextBlock Text="{Binding SeekBackward, StringFormat={}{0} s}" Width="46" TextAlignment="Right" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+         </StackPanel>
+        </app:SettingRow>
+        <app:SettingRow Title="Short seek forward" Description="How far Shift+Right jumps (unless you change the shortcut).">
+         <StackPanel Orientation="Horizontal">
+          <Slider Width="200" Minimum="1" Maximum="120" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding ShortSeekForward}"/>
+          <TextBlock Text="{Binding ShortSeekForward, StringFormat={}{0} s}" Width="46" TextAlignment="Right" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+         </StackPanel>
+        </app:SettingRow>
+        <app:SettingRow Title="Short seek backward" BorderThickness="0" Description="How far Shift+Left jumps (unless you change the shortcut).">
+         <StackPanel Orientation="Horizontal">
+          <Slider Width="200" Minimum="1" Maximum="120" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding ShortSeekBackward}"/>
+          <TextBlock Text="{Binding ShortSeekBackward, StringFormat={}{0} s}" Width="46" TextAlignment="Right" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
          </StackPanel>
         </app:SettingRow>
        </StackPanel>

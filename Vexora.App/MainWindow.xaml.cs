@@ -959,6 +959,8 @@ public partial class MainWindow : Window
             case "Previous": _vm.PreviousCommand.Execute(null); break;
             case "SeekForward": _vm.SeekForwardCommand.Execute(null); break;
             case "SeekBackward": _vm.SeekBackwardCommand.Execute(null); break;
+            case "SeekForwardShort": _vm.SeekForwardShortCommand.Execute(null); break;
+            case "SeekBackwardShort": _vm.SeekBackwardShortCommand.Execute(null); break;
             case "VolumeUp": _vm.VolumeStepCommand.Execute("5"); break;
             case "VolumeDown": _vm.VolumeStepCommand.Execute("-5"); break;
             case "Mute": _vm.MuteCommand.Execute(null); break;

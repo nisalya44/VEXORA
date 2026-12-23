@@ -26,3 +26,18 @@ public class ControlBarRulesTests
     [Fact]
     public void HideShortcutIsC() => Assert.Equal("C", ShortcutActions.Find("ToggleControls")!.Default);
 }
+
+public class SeekSettingsTests
+{
+    [Fact]
+    public void ArrowsSeekTenAndShiftArrowsSeekFive()
+    {
+        var p = new PlaybackSettings().Sanitize();
+        Assert.Equal(10, p.SeekForwardSeconds);
+        Assert.Equal(5, p.ShortSeekForwardSeconds);
+        Assert.Equal(5, p.ShortSeekBackwardSeconds);
+        Assert.Equal("Shift+Right", ShortcutActions.Find("SeekForwardShort")!.Default);
+        Assert.Equal("Shift+Left", ShortcutActions.Find("SeekBackwardShort")!.Default);
+        Assert.Equal(1, new PlaybackSettings { ShortSeekForwardSeconds = 0 }.Sanitize().ShortSeekForwardSeconds);
+    }
+}

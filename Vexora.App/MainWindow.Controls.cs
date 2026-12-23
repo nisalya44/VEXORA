@@ -26,6 +26,8 @@ public partial class MainWindow
 
     private void WatchControlBar()
     {
+        var icon = (System.Windows.Media.Geometry)FindResource(_player.IsPlaying ? "IcoPause" : "IcoPlay");
+        if (!ReferenceEquals(PlayIcon.Data, icon)) PlayIcon.Data = icon;
         bool moved = false;
         if (ReadCursor(out var p))
         {
@@ -41,6 +43,24 @@ public partial class MainWindow
         double idle = (Environment.TickCount64 - _lastActivity) / 1000.0;
         bool busy = BottomBar.IsMouseOver || Mouse.Captured != null;
         if (ControlBarRules.ShouldHide(fullscreen, _vm.ShowPlaylist, idle, _settings.Current.Playback.ControlsHideSeconds, busy)) HideControlBar(byKey: false);
+    }
+
+    // The "extended settings" button: the equalizer while music is on screen, otherwise video effects.
+    private void ShowAdjustments(object s, RoutedEventArgs e)
+    {
+        if (AudioStage.Visibility == Visibility.Visible) ShowEqualizer(s, e); else OpenVideoEffects();
+    }
+
+    // Narrow windows: the right-hand controls drop to a second line instead of being cut off.
+    private void FitControls(object s, SizeChangedEventArgs e)
+    {
+        var need = LeftKeys.DesiredSize.Width + TimeKeys.DesiredSize.Width + RightKeys.DesiredSize.Width;
+        var wrap = need > ControlRow.ActualWidth;
+        System.Windows.Controls.Grid.SetRow(RightKeys, wrap ? 1 : 0);
+        System.Windows.Controls.Grid.SetColumn(RightKeys, wrap ? 0 : 3);
+        System.Windows.Controls.Grid.SetColumnSpan(RightKeys, wrap ? 4 : 1);
+        RightKeys.HorizontalAlignment = wrap ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        RightKeys.Margin = new Thickness(0, wrap ? 6 : 0, 0, 0);
     }
 
     private void ToggleControlBar()
