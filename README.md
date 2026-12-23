@@ -320,6 +320,10 @@ Limitations:
 - "Last played" uses Recent History (up to 100 entries). Clearing it, or turning off saving recent items, changes what "not in history" matches.
 - The Smart Playlist on screen is not restored after a restart; your last manual playlist is.
 
+## HDR output (Phase 7M)
+
+Video Effects > HDR output: Automatic (default) or Force SDR (`--d3d11-hdr-mode=never`). Playback only, Direct3D11 output only, applied after restarting VEXORA. No in-app HDR detection, because LibVLC 3 does not report it. Picture quality has not been verified on HDR hardware. Convert, Trim and Burn Subtitles are unaffected.
+
 ## Movie & TV recognition (Phase 7L, core only)
 
 Offline filename parsing, series/season grouping, next unwatched episode, and separate storage for corrections and watched state. View > Movies and TV Shows lists Library videos, plays them, marks watched and edits details. Videos are marked watched after playing to the end (or by hand); local posters (poster/folder/cover or matching .jpg/.png), progress, seasons and favorites are shown. There is a Recently watched view, and Smart Playlists have Movie/TV type, Watched and TV series rules. Embedded artwork and online (TMDb) lookup are not implemented.

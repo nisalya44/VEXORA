@@ -28,13 +28,17 @@ public sealed class VlcPlayer : IPlayer
 
     private readonly Func<EngineSettings> _engine;
 
-    public VlcPlayer(Func<EngineSettings>? engine = null)
+    public VlcPlayer(Func<EngineSettings>? engine = null, Func<VideoSettings>? video = null)
     {
         _engine = engine ?? (() => new EngineSettings());
         LibVLCSharp.Shared.Core.Initialize();
         string[] basic = { "--no-snapshot-preview", "--no-osd" };
-        try { _vlc = new LibVLC(basic.Concat(_engine().StartupArguments()).ToArray()); }
-        catch (VLCException) { _vlc = new LibVLC(basic); }     // a refused audio option must never stop VEXORA from starting
+        var audio = basic.Concat(_engine().StartupArguments()).ToArray();
+        var hdr = video?.Invoke().HdrStartupArguments() ?? new List<string>();
+        LibVLC? vlc = null;
+        if (hdr.Count > 0) try { vlc = new LibVLC(audio.Concat(hdr).ToArray()); } catch (VLCException) { }   // refused: carry on without it
+        if (vlc is null) try { vlc = new LibVLC(audio); } catch (VLCException) { vlc = new LibVLC(basic); }   // a refused option must never stop VEXORA from starting
+        _vlc = vlc;
         Native = new MediaPlayer(_vlc) { EnableKeyInput = false, EnableMouseInput = false };
         Native.EndReached += (_, _) => Ended?.Invoke();
         Native.EncounteredError += (_, _) => Failed?.Invoke();
