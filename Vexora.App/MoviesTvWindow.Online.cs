@@ -13,8 +13,9 @@ public sealed partial class MoviesTvWindow
     private string _data = "";
     private bool _busy;
     private readonly TextBlock _heading = new() { TextWrapping = TextWrapping.Wrap, FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
-    private readonly Image _backdrop = new() { Margin = new Thickness(0, 0, 0, 8) };
+    private readonly Image _backdrop = new() { MaxHeight = 160, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _online = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+    private readonly TextBlock _overview = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
     private readonly StackPanel _episodes = new();
 
     private string Art => Path.Combine(_data, "tmdb-art");
@@ -37,7 +38,7 @@ public sealed partial class MoviesTvWindow
 
     private void ShowOnline()
     {
-        _backdrop.Source = null; _heading.Text = ""; _online.Text = ""; _episodes.Children.Clear();
+        _backdrop.Source = null; _heading.Text = ""; _online.Text = ""; _overview.Text = ""; _episodes.Children.Clear();
         if (Context is not { } t) return;
         _heading.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         _heading.Text = t.Title;
@@ -56,8 +57,8 @@ public sealed partial class MoviesTvWindow
             if (m.Language.Length > 0) lines.Add($"Original language: {m.Language}");
         }
         else if (m.Extra.Length > 0) lines.Add(m.Extra); // saved by an older version
-        if (m.Overview.Length > 0) lines.Add("\n" + m.Overview);
         _online.Text = string.Join("\n", lines);
+        _overview.Text = m.Overview;
 
         var season = m.Tv && SeasonNumber is { } n ? Cache.Season(m.Id, n) : null;
         var seasonPoster = season?.Poster;
