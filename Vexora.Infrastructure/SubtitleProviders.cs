@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -17,27 +19,36 @@ public interface ISubtitleProvider
 /// <summary>HTTPS only, the provider's own hosts only (also after redirects), size capped, one request per second per provider.</summary>
 internal sealed class ProviderHttp(HttpClient client, string domain, string apiHost)
 {
-    private readonly SemaphoreSlim _gate = new(1);
-    private long _last = -1000;
+    private sealed class Throttle { public readonly SemaphoreSlim Gate = new(1); public long Last = -1000; }
+
+    // Shared by every provider object that uses the same client, so reopening the window does not reset the rate limit.
+    private static readonly ConditionalWeakTable<HttpClient, ConcurrentDictionary<string, Throttle>> Throttles = new();
+    private readonly Throttle _throttle = Throttles.GetOrCreateValue(client).GetOrAdd(domain, _ => new Throttle());
+
+    private bool Allowed(Uri uri) => uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
+        && (uri.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
 
     public async Task<byte[]> SendAsync(HttpMethod method, Uri uri, Action<HttpRequestMessage> authorize, CancellationToken token, string? json = null)
     {
-        await _gate.WaitAsync(token);
+        await _throttle.Gate.WaitAsync(token);
         try
         {
-            var wait = _last + 1000 - Environment.TickCount64;
+            var wait = _throttle.Last + 1000 - Environment.TickCount64;
             if (wait > 0) await Task.Delay((int)wait, token);
             for (int hop = 0; hop < 4; hop++)
             {
-                if (uri.Scheme != Uri.UriSchemeHttps || !(uri.Host == domain || uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)))
+                if (!Allowed(uri))
                     throw new SubtitleException("Blocked an address outside " + domain + ".");
                 using var message = new HttpRequestMessage(method, uri);
                 message.Headers.TryAddWithoutValidation("User-Agent", "VEXORA v1.0");
                 message.Headers.TryAddWithoutValidation("Accept", "application/json");
                 if (uri.Host == apiHost) authorize(message);          // keys go to the API host and nowhere else
                 if (json != null) message.Content = new StringContent(json, Encoding.UTF8, "application/json");
-                _last = Environment.TickCount64;
+                _throttle.Last = Environment.TickCount64;
                 using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token);
+                // A client that follows redirects by itself would skip the checks above, so its answer is refused.
+                if (response.RequestMessage?.RequestUri is { } final && final != uri)
+                    throw new SubtitleException("Blocked an unchecked redirect.");
                 int code = (int)response.StatusCode;
                 if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } next)
                 {
@@ -66,7 +77,22 @@ internal sealed class ProviderHttp(HttpClient client, string domain, string apiH
             }
             throw new SubtitleException("Too many redirects.");
         }
-        finally { _gate.Release(); }
+        finally { _throttle.Gate.Release(); }
+    }
+}
+
+public static class SubtitleHttp
+{
+    /// <summary>The client the providers need: no automatic redirects (each hop is checked here) and no cookies.</summary>
+    public static HttpClient CreateClient() =>
+        new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(40) };
+
+    /// <summary>A key that is safe to put in a header. The message never contains the key.</summary>
+    internal static string HeaderKey(string? key)
+    {
+        var value = key?.Trim() ?? "";
+        return value.Length > 0 && value.All(c => c is > ' ' and <= '~') ? value
+            : throw new SubtitleException("The saved API key is not valid. Enter it again.");
     }
 }
 
@@ -91,7 +117,7 @@ public sealed class OpenSubtitlesProvider(HttpClient client, Func<string?> apiKe
     private readonly ProviderHttp _http = new(client, "opensubtitles.com", "api.opensubtitles.com");
     public string Name => "OpenSubtitles";
     public bool IsConfigured => !string.IsNullOrWhiteSpace(apiKey());
-    private void Authorize(HttpRequestMessage m) => m.Headers.TryAddWithoutValidation("Api-Key", apiKey()!.Trim());
+    private void Authorize(HttpRequestMessage m) => m.Headers.TryAddWithoutValidation("Api-Key", SubtitleHttp.HeaderKey(apiKey()));
 
     public async Task<IReadOnlyList<SubtitleSearchResult>> SearchAsync(SubtitleSearchRequest request, CancellationToken token)
     {
@@ -158,7 +184,7 @@ public sealed class SubdlProvider(HttpClient client, Func<string?> apiKey) : ISu
     private readonly ProviderHttp _http = new(client, "subdl.com", "api.subdl.com");
     public string Name => "SubDL";
     public bool IsConfigured => !string.IsNullOrWhiteSpace(apiKey());
-    private void Authorize(HttpRequestMessage m) => m.Headers.TryAddWithoutValidation("Authorization", "Bearer " + apiKey()!.Trim());
+    private void Authorize(HttpRequestMessage m) => m.Headers.TryAddWithoutValidation("Authorization", "Bearer " + SubtitleHttp.HeaderKey(apiKey()));
 
     public async Task<IReadOnlyList<SubtitleSearchResult>> SearchAsync(SubtitleSearchRequest request, CancellationToken token)
     {
@@ -343,6 +369,8 @@ public sealed class SubtitleProviderManager(IReadOnlyList<ISubtitleProvider> pro
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new SubtitleException("The download timed out."); }
         catch (HttpRequestException) { throw new SubtitleException("Could not connect (are you offline?)."); }
         catch (JsonException) { throw new SubtitleException("The provider sent an unexpected response."); }
+        // Anything else is replaced too: a raw message could carry an address or a header value.
+        catch (Exception ex) when (ex is not SubtitleException and not OperationCanceledException) { throw new SubtitleException("The download failed."); }
     }
 }
 

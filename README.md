@@ -205,3 +205,22 @@ The result is a new `name_subtitles.ext` copy (numbered when taken). The origina
 - The external file's size and SHA-256 are checked when queueing and again when the job runs.
 
 This changes copies of media files. **Embedded Subtitle Tracks...** does one file, **Add Subtitle File...** only affects playback, and **Remux / Export** extracts subtitles.
+
+## Security and network behaviour (Phase 7B)
+
+**API keys**
+- VEXORA ships with no subtitle provider keys. Add your own under **Preferences > Your own API keys > API keys...**. Without them, OpenSubtitles and SubDL are left out; Podnapisi and Addic7ed need no key.
+- Saved keys are encrypted with Windows DPAPI for your Windows account in `%LocalAppData%\VEXORA\subtitle-keys.dat`. They are not in `settings.json` or preference backups.
+- Builds made before Phase 7B could embed keys in the executable. Treat any key used that way as exposed and regenerate it.
+
+**Subtitle requests**
+- HTTPS only, on the default port, to the provider's own domain. Every redirect is checked. Keys are sent only to the provider's API host.
+- Responses are capped at 10 MB, searches and downloads time out after 25 seconds, and requests are limited to one per second per provider.
+- Archive paths are never used for writing. Content is checked before saving, existing files are never overwritten, and partial files are removed.
+
+**Limitations**
+- DPAPI does not protect keys from other programs running under your Windows account.
+- TV guide, IPTV and network stream addresses may use plain HTTP, because many sources offer nothing else. The guide importer refuses HTTPS to HTTP redirects. Stream redirects are handled by LibVLC and are not checked by VEXORA.
+- IPTV and stream addresses that contain a user name or password are stored as you entered them, not encrypted.
+- The crash log (`vexora-error.log`) removes address paths, queries and common key formats, but cannot recognise every possible secret. File paths remain.
+- The subtitle check confirms the format, not that the text is correct or matches the video.
