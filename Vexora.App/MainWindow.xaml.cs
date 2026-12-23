@@ -292,8 +292,13 @@ public partial class MainWindow : Window
     private void ShowMoviesTv(object s, RoutedEventArgs e)
     {
         if (_mgr.Smart is not { } smart) return;
-        _moviesTv = new MoviesTvWindow(smart.Rows, _dataDirectory, path => _vm.PlayPath(path)) { Owner = this };
+        _moviesTv = new MoviesTvWindow(smart.Rows, _dataDirectory, path => _vm.PlayPath(path),
+            path => _settings.Current.Session.FindResume(path) is { Completed: false } r ? r.Position : 0,
+            row => _lib.ToggleFavoriteAsync(new[] { row })) { Owner = this };
+        Action<IReadOnlyList<LibraryRow>> changed = rows => _moviesTv?.Update(rows);
+        _lib.RowsPublished += changed;
         _moviesTv.ShowDialog();
+        _lib.RowsPublished -= changed;
         _moviesTv = null;
     }
     private void ShowRecent(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 2; }

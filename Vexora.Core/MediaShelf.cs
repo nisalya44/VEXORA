@@ -59,3 +59,20 @@ public static class TitleCorrection
         return new(kind, path, title, null, s, numbers.Distinct().Order().ToArray(), episodeTitle.Trim());
     }
 }
+
+public static class PosterFiles
+{
+    /// <summary>Local poster names to try, most specific first. Season folders also look in the series folder.</summary>
+    public static IEnumerable<string> Candidates(string video)
+    {
+        var folder = Path.GetDirectoryName(video);
+        if (folder is null) yield break;
+        string[] names = [Path.GetFileNameWithoutExtension(video), "poster", "folder", "cover"];
+        var parent = Path.GetFileName(folder).StartsWith("Season", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(folder) : null;
+        foreach (var dir in new[] { folder, parent })
+            if (dir is not null)
+                foreach (var name in names)
+                    foreach (var ext in new[] { ".jpg", ".png" })
+                        yield return Path.Combine(dir, name + ext);
+    }
+}

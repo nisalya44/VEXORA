@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 using Vexora.Core;
 using Vexora.Infrastructure;
 namespace Vexora.App;
@@ -16,7 +17,12 @@ public sealed class MoviesTvWindow : Window
     private readonly TitleRecordStore _store;
     private Dictionary<string, TitleRecord> _records;
     private readonly Action<string> _play;
-    private readonly List<LibraryRow> _rows;
+    private List<LibraryRow> _rows;
+    private readonly Func<string, double> _progress;
+    private readonly Func<LibraryRow, Task> _favorite;
+    private readonly ComboBox _season = new() { Width = 130, Height = 28, Margin = new Thickness(8, 0, 0, 0) };
+    private readonly Image _poster = new() { MaxHeight = 280, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap };
     private List<ParsedTitle> _titles = new();
     private readonly ComboBox _view = new() { Width = 130, Height = 28 };
     private readonly ComboBox _series = new() { Width = 220, Height = 28, Margin = new Thickness(8, 0, 0, 0) };
@@ -24,13 +30,14 @@ public sealed class MoviesTvWindow : Window
     private readonly ListBox _list = new() { Background = System.Windows.Media.Brushes.Transparent };
     private readonly TextBlock _note = new() { Margin = new Thickness(0, 8, 0, 8), TextWrapping = TextWrapping.Wrap };
 
-    public MoviesTvWindow(IReadOnlyList<LibraryRow> rows, string dataDirectory, Action<string> play)
+    public MoviesTvWindow(IReadOnlyList<LibraryRow> rows, string dataDirectory, Action<string> play,
+        Func<string, double> progress, Func<LibraryRow, Task> favorite)
     {
-        _play = play;
+        _play = play; _progress = progress; _favorite = favorite;
         _rows = rows.Where(r => r.IsVideo && !r.IsMissing).ToList();
         _store = new TitleRecordStore(Path.Combine(dataDirectory, "titles.json"));
         _records = _store.Load();
-        Title = "Movies and TV Shows"; Width = 760; Height = 520; MinWidth = 640; MinHeight = 360;
+        Title = "Movies and TV Shows"; Width = 940; Height = 580; MinWidth = 820; MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Bg"); SetResourceReference(ForegroundProperty, "Text");
         _list.SetResourceReference(ForegroundProperty, "Text");
@@ -38,7 +45,7 @@ public sealed class MoviesTvWindow : Window
         foreach (var v in new[] { "Movies", "TV Shows", "Unmatched" }) _view.Items.Add(v);
         _view.SelectedIndex = 0;
         var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-        top.Children.Add(_view); top.Children.Add(_series); top.Children.Add(_search);
+        top.Children.Add(_view); top.Children.Add(_series); top.Children.Add(_season); top.Children.Add(_search);
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         void Add(string text, Action click)
         {
@@ -50,17 +57,23 @@ public sealed class MoviesTvWindow : Window
         Add("Play", () => Play(Selected));
         Add("Next episode", PlayNext);
         Add("Watched / unwatched", ToggleWatched);
+        Add("Favorite", ToggleFavorite);
         Add("Edit details", Edit);
         Add("Reset to automatic", () => { if (Selected is { } t) Change(t.Path, r => r.Correction = null); });
 
         var bottom = new StackPanel(); bottom.Children.Add(_note); bottom.Children.Add(buttons);
         var root = new DockPanel { Margin = new Thickness(20) };
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
-        root.Children.Add(top); root.Children.Add(bottom); root.Children.Add(_list);
+        root.Children.Add(top); root.Children.Add(bottom);
+        var side = new StackPanel { Width = 200, Margin = new Thickness(12, 0, 0, 0) };
+        side.Children.Add(_poster); side.Children.Add(_details);
+        DockPanel.SetDock(side, Dock.Right); root.Children.Add(side); root.Children.Add(_list);
         Content = root;
 
         _view.SelectionChanged += (_, _) => Show_();
-        _series.SelectionChanged += (_, _) => Show_();
+        _series.SelectionChanged += (_, _) => { FillSeasons(); Show_(); };
+        _season.SelectionChanged += (_, _) => Show_();
+        _list.SelectionChanged += (_, _) => ShowDetails();
         _search.TextChanged += (_, _) => Show_();
         _list.MouseDoubleClick += (_, _) => Play(Selected);
         Reload();
@@ -72,19 +85,80 @@ public sealed class MoviesTvWindow : Window
 
     private void Reload()
     {
+        _byPath = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in _rows) _byPath[r.Path] = r;
+        var season = _season.SelectedItem as string;
         _titles = _rows.Select(r => MediaShelf.Resolve(r.Path, _records)).ToList();
         var keep = _series.SelectedItem as string;
         var names = MediaShelf.Series(_titles).Select(s => s.Name).ToList();
         _series.ItemsSource = names;
         _series.SelectedItem = names.FirstOrDefault(n => n.Equals(keep, StringComparison.OrdinalIgnoreCase)) ?? names.FirstOrDefault();
+        FillSeasons();
+        if (season is not null && _season.Items.Contains(season)) _season.SelectedItem = season;
         Show_();
+    }
+
+    private static string SeasonName(int n) => n == 0 ? "Specials" : $"Season {n}";
+
+    private void FillSeasons()
+    {
+        var keep = _season.SelectedItem as string;
+        var names = new List<string> { "All seasons" };
+        if (Series is { } s) names.AddRange(s.Seasons.Select(g => SeasonName(g.Key)));
+        _season.ItemsSource = names;
+        _season.SelectedItem = keep is not null && names.Contains(keep) ? keep : names[0];
+    }
+
+    /// <summary>The Library changed: rebuild, keeping the selection.</summary>
+    public void Update(IReadOnlyList<LibraryRow> rows)
+    {
+        _rows = rows.Where(r => r.IsVideo && !r.IsMissing).ToList();
+        Refresh();
+    }
+
+    private Dictionary<string, LibraryRow> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private LibraryRow? Row(string path) => _byPath.GetValueOrDefault(path);
+
+    private async void ToggleFavorite()
+    {
+        if (Selected is { } t && Row(t.Path) is { } row) await _favorite(row);
+    }
+
+    private void ShowDetails()
+    {
+        _poster.Source = null;
+        if (Selected is not { } t || Row(t.Path) is not { } row) { _details.Text = ""; return; }
+        var lines = new List<string> { t.Title };
+        if (t.Year is { } y) lines.Add($"Year: {y}");
+        if (t.Kind == TitleKind.Episode) lines.Add($"{SeasonName(t.Season)}, episode {string.Join(", ", t.Episodes ?? [])}");
+        if (t.EpisodeTitle.Length > 0) lines.Add(t.EpisodeTitle);
+        lines.Add(Watched(t.Path) ? "Watched" : _progress(t.Path) is > 0 and var p ? $"{p:P0} played" : "Not watched");
+        if (row.Favorite) lines.Add("★ Favorite");
+        if (row.DurationMs is { } ms) lines.Add($"Length: {TimeSpan.FromMilliseconds(ms):h\\:mm\\:ss}");
+        lines.Add($"Size: {row.Size / 1048576.0:N0} MB");
+        lines.Add(row.FileName);
+        _details.Text = string.Join("\n", lines);
+        if (PosterFiles.Candidates(t.Path).FirstOrDefault(File.Exists) is not { } file) return;
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 200;
+            image.UriSource = new Uri(Path.GetFullPath(file));
+            image.EndInit();
+            _poster.Source = image;
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException) { }
     }
 
     private void Show_()
     {
         var tv = _view.SelectedIndex == 1;
         _series.Visibility = tv ? Visibility.Visible : Visibility.Collapsed;
-        IEnumerable<ParsedTitle> items = tv ? Series?.Episodes ?? Enumerable.Empty<ParsedTitle>()
+        _season.Visibility = _series.Visibility;
+        IEnumerable<ParsedTitle> items = tv ? (Series?.Episodes ?? Enumerable.Empty<ParsedTitle>())
+                .Where(e => _season.SelectedIndex <= 0 || SeasonName(e.Season) == (string)_season.SelectedItem)
             : _titles.Where(t => t.Kind == (_view.SelectedIndex == 0 ? TitleKind.Movie : TitleKind.Unmatched))
                 .OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase);
         var entries = items.Select(t =>
@@ -96,11 +170,13 @@ public sealed class MoviesTvWindow : Window
                 TitleKind.Movie => t.Year is { } y ? $"{t.Title} ({y})" : t.Title,
                 _ => file,
             };
+            if (Row(t.Path) is { Favorite: true }) name = "★ " + name;
+            if (!Watched(t.Path) && _progress(t.Path) is > 0 and var p) name += $"  ({p:P0})";
             var text = (Watched(t.Path) ? "✓ " : "    ") + name + (t.Kind == TitleKind.Unmatched ? "" : $"   —   {file}");
             return new Entry(t, text);
         }).Where(e => e.Text.Contains(_search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
         _list.ItemsSource = entries;
-        _note.Text = tv && Series is { } s ? $"{s.Episodes.Count(e => Watched(e.Path))} of {s.Episodes.Count} files watched"
+        _note.Text = tv && Series is { } s ? $"Series: {s.Episodes.Count(e => Watched(e.Path))} of {s.Episodes.Count} files watched. Shown: {entries.Count(e => Watched(e.Title.Path))} of {entries.Count}."
             : entries.Count == 0 ? (_rows.Count == 0 ? "No videos in the Library yet. Add a video folder there first." : "Nothing in this view. Check the other views or clear the search.") : $"{entries.Count} videos";
     }
 
