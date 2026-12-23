@@ -167,3 +167,28 @@ Changes are saved as a new `name_cover` copy by stream copy; the result, includi
 - Streams are copied, not re-encoded. Metadata, chapters, other streams and picture bytes are verified.
 - A file that cannot be changed shows why and does not stop the others. Do not change or move a chosen image until its jobs finish.
 - **Remove from list** does not delete files or cancel queued jobs.
+
+## Embedded subtitle tracks (Phase 6G)
+
+**Media > Embedded Subtitle Tracks...** lists the subtitle streams inside a local file. You can add one external file, edit title, language, default and forced, remove single tracks or all of them, and combine these in one queued job. Requires your own FFmpeg.
+
+This changes the file's contents. **Add Subtitle File...** only loads a subtitle for playback, and **Remux / Export** extracts subtitles to files.
+
+| Container | Subtitle codecs kept | External files you can add | Title | Forced |
+|---|---|---|---|---|
+| MKV | SRT, ASS/SSA, WebVTT, PGS, DVD, DVB | .srt .ass .ssa .vtt | yes | yes |
+| WebM | WebVTT | .vtt | yes | yes |
+| MP4, M4V | mov_text | none | no | yes |
+| MOV | mov_text | none | no | no |
+
+Everything is stream copy: video, audio and subtitles are never re-encoded or converted, so incompatible combinations are refused (convert the subtitle yourself first, or use an MKV source). Other containers, including TS and AVI, are not supported.
+
+Limitations:
+
+- One external file per job; UTF-8 (or UTF-16 with BOM), at most 20 MB. No batch editing.
+- Language is a three-letter ISO 639-2 code or empty.
+- Other flags (such as hearing-impaired) are preserved, not editable. A job fails if the output loses one.
+- MP4, M4V and MOV need one default subtitle track whenever any subtitle remains.
+- ASS fonts are not embedded automatically.
+
+The result is a new `name_subtitles.ext` copy (numbered when taken). The original is never written. The output is checked with FFprobe (streams, codecs, languages, titles, flags, tags, chapters, subtitle entry counts, cover art, duration) and discarded if anything differs.

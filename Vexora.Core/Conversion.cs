@@ -315,6 +315,30 @@ public sealed class ConversionService
             foreach (var p in ArtworkRules.Pictures(after)) got.Add(await HashOf(output, p.Index).ConfigureAwait(false));
             return !want.Contains(null) && want.Order().SequenceEqual(got.Order());
         }
+        // Every kept track must still have all its entries, and the new one all of the file's.
+        async Task<bool> CuesMatchAsync(RemuxPlan plan, SourceProbe before, string output, SourceProbe after)
+        {
+            async Task<int> Count(string path, SourceProbe probe, int stream) =>
+                (await _engine.FrameTimesAsync(path, probe, stream, 0, double.MaxValue, ct).ConfigureAwait(false)).Count;
+            var want = plan.Streams.Where(s => s.Type == MediaStreamType.Subtitle).ToList();
+            var got = after.Streams.Where(s => s.Type == MediaStreamType.Subtitle).OrderBy(s => s.Index).ToList();
+            if (want.Count != got.Count) return false;
+            for (int i = 0; i < want.Count; i++)
+            {
+                int expected;
+                if (want[i].Index != SubtitleRules.NewIndex) expected = await Count(r.Source, before, want[i].Index).ConfigureAwait(false);
+                else
+                {
+                    var file = plan.Subtitles!.Edit.Add!.Path;
+                    var probe = await _engine.ProbeAsync(file, ct).ConfigureAwait(false);
+                    if (probe == null) return false;
+                    expected = await Count(file, probe, probe.Streams[0].Index).ConfigureAwait(false);
+                    if (expected == 0) return false;
+                }
+                if (await Count(output, after, got[i].Index).ConfigureAwait(false) != expected) return false;
+            }
+            return true;
+        }
         Move(ConversionState.Preparing);
         try
         {
@@ -358,13 +382,15 @@ public sealed class ConversionService
                     if (!await _engine.DecodesAsync(picked, image.Png, ct).ConfigureAwait(false))
                         return End(ConversionState.Failed, "The image is damaged and cannot be decoded.");
                 }
+                if (plan.Subtitles?.Edit.Add is { } extra && SubtitleRules.Changed(extra) is { } stale)
+                    return End(ConversionState.Failed, stale);
                 temp = ConversionRules.TempPath(r.Output);
                 var length = plan.Clip is { } cut ? cut.Seek + cut.Length - cut.ActualStart : RemuxRules.Expected(plan, source);
                 Move(ConversionState.Converting);
                 var copy = await _engine.RunAsync(r.Source, temp, r.Preset with { Remux = plan },
                     (at, speed) => progress?.Report(ConversionRules.Progress(at, speed, length)), ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (!copy.Success) return End(ConversionState.Failed, (plan.Chapters != null ? "Saving chapters failed. " : plan.Art != null ? "Saving artwork failed. " : plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
+                if (!copy.Success) return End(ConversionState.Failed, (plan.Subtitles != null ? "Saving subtitle tracks failed. " : plan.Chapters != null ? "Saving chapters failed. " : plan.Art != null ? "Saving artwork failed. " : plan.Edit != null ? "Saving metadata failed. " : "Remux failed. ") + copy.Error);
                 Move(ConversionState.Validating);
                 if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "FFmpeg produced no output.");
                 var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
@@ -373,11 +399,19 @@ public sealed class ConversionService
                 if (wrong != null) return End(ConversionState.Failed, wrong);
                 if (plan.Art is { } art && !await PicturesMatchAsync(art.Edit.Target, art.Edit.Action == ArtworkAction.Remove ? null : art.Edit.ImageSha256, source, temp, made).ConfigureAwait(false))
                     return End(ConversionState.Failed, "The artwork in the output is not what was expected.");
+                if (plan.Subtitles != null)
+                {
+                    if (!await PicturesMatchAsync(null, null, source, temp, made).ConfigureAwait(false))
+                        return End(ConversionState.Failed, "The cover art in the output is not what was expected.");
+                    if (!await CuesMatchAsync(plan, source, temp, made).ConfigureAwait(false))
+                        return End(ConversionState.Failed, "A subtitle track in the output is incomplete.");
+                }
                 if (plan.Chapters != null && !await PicturesMatchAsync(null, null, source, temp, made).ConfigureAwait(false))
                     return End(ConversionState.Failed, "The cover art in the output is not what was expected.");
                 ct.ThrowIfCancellationRequested();
                 File.Move(temp, r.Output, r.Overwrite);
                 temp = null;
+                if (plan.Subtitles != null) return End(ConversionState.Completed, "Subtitle tracks saved and verified (no re-encoding).");
                 if (plan.Chapters != null) return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Chapters saved and verified (no re-encoding).")));
                 if (plan.Art != null) return End(ConversionState.Completed, string.Join(" ", remarks.Prepend("Artwork saved and verified (no re-encoding).")));
                 return End(ConversionState.Completed, string.Join(" ", remarks.Prepend(plan.Edit != null ? "Metadata saved and verified (no re-encoding)." : "Stream copy completed (no re-encoding).")));

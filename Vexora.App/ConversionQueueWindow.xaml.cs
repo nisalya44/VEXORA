@@ -16,6 +16,7 @@ public partial class ConversionQueueWindow : Window
         public string Output => Path.GetFileName(Job.Output);
         public string Format => Job.PresetId.ToUpperInvariant() + (Job.Encoding is { } e ? " · " + e.Name : "")
             + (Job.Remux?.Clip is { } c ? $" · clip {ClipRules.Format(c.Start)} – {ClipRules.Format(c.End)}" : "")
+            + (Job.Remux?.Subtitles is { } subs ? $" · subtitles: {(subs.Add != null ? 1 : 0)} added, {subs.Changes.Count} edited, {subs.Remove.Count} removed" : "")
             + (Job.Remux?.TagEdits is { } tags ? $" · {tags.Count} metadata change(s)" : "")
             + (Job.Remux?.Artwork is { } art ? $" · artwork: {art.Action.ToString().ToLowerInvariant()}" : "")
             + (Job.Remux is { } x ? x.FrameAccurate ? $" · FRAME-ACCURATE re-encode, {x.Streams.Count} stream(s), {ExactClipRules.AudioName(x.AudioCodec)} audio" : $" · copy {x.Streams.Count} stream(s)" : "")
