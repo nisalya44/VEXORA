@@ -194,6 +194,7 @@ public partial class PreferencesViewModel : ObservableObject, IDisposable
     public bool EngRtspTcp { get => E.RtspTcp; set => Put(E.RtspTcp, value, v => E.RtspTcp = v, "Playback"); }
     public int WheelVertical { get => P.WheelVertical; set => Put(P.WheelVertical, value, v => P.WheelVertical = v, "Playback"); }
     public int WheelHorizontal { get => P.WheelHorizontal; set => Put(P.WheelHorizontal, value, v => P.WheelHorizontal = v, "Playback"); }
+    public int LowEndMode { get => P.LowEndMode; set => Put(P.LowEndMode, value, v => P.LowEndMode = v, "Playback"); }
     public bool SeekPreview { get => P.SeekPreview; set => Put(P.SeekPreview, value, v => P.SeekPreview = v, "Playback"); }
     public int ControlsHideSeconds { get => P.ControlsHideSeconds; set => Put(P.ControlsHideSeconds, value, v => P.ControlsHideSeconds = v, "Playback"); }
     public bool AutoPlayOnOpen { get => P.AutoPlayOnOpen; set => Put(P.AutoPlayOnOpen, value, v => P.AutoPlayOnOpen = v, "Playback"); }

@@ -182,6 +182,8 @@ public partial class MainViewModel : ObservableObject
         // it reads the position and raises a change only when it actually moved, so a paused video costs almost nothing.
         _uiTimer.Tick += (_, _) =>
         {
+            var interval = TimeSpan.FromMilliseconds(LowEnd.Active(_settings.Current.Playback.LowEndMode) ? 200 : 66);
+            if (_uiTimer.Interval != interval) _uiTimer.Interval = interval;
             if (Environment.TickCount64 - _seekTick > 400)
             {
                 double p = _player.Position;

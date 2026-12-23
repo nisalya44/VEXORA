@@ -80,6 +80,8 @@ public sealed class PlaybackSettings
     public int ControlsHideSeconds { get; set; } = ControlBarRules.DefaultSeconds;
     /// <summary>Show a small picture above the timeline while pointing at it.</summary>
     public bool SeekPreview { get; set; } = true;
+    /// <summary>0 automatic (weak hardware only), 1 on, 2 off. See <see cref="LowEnd"/>.</summary>
+    public int LowEndMode { get; set; }
     /// <summary>Phase 7I. The floating mini player stays above other windows.</summary>
     public bool MiniPlayerTopmost { get; set; } = true;
     public int MiniPlayerHideSeconds { get; set; } = MiniPlayerRules.DefaultHideSeconds;
@@ -121,6 +123,7 @@ public sealed class PlaybackSettings
         if (!Enum.IsDefined(VisualizerStyle)) VisualizerStyle = VisualizerStyle.Bars;
         if (!Enum.IsDefined(VisualizerPalette)) VisualizerPalette = VisualizerPalette.Theme;
         ResumeMode = ResumeMode is >= 0 and <= 2 ? ResumeMode : ResumeNever;
+        LowEndMode = LowEndMode is >= LowEnd.Auto and <= LowEnd.Off ? LowEndMode : LowEnd.Auto;
         CompletionPercent = ResumeRules.ClampPercent(CompletionPercent);
         SeekForwardSeconds = Math.Clamp(SeekForwardSeconds, 1, 300);
         SeekBackwardSeconds = Math.Clamp(SeekBackwardSeconds, 1, 300);

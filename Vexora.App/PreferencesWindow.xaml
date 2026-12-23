@@ -208,6 +208,13 @@
         <app:SettingRow Title="Click video to play / pause" Description="A single click on the picture pauses or resumes. Double-click still toggles full screen.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ClickToPause}"/>
         </app:SettingRow>
+        <app:SettingRow Title="Low-end PC mode" Description="Lighter playback for weak computers: no timeline preview or fades, a simpler visualizer and faster decoding (slightly softer picture). Automatic turns it on for PCs with 2 or fewer threads or about 4 GB of memory. Decoding changes apply from the next file.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding LowEndMode}" AutomationProperties.Name="Low-end PC mode">
+          <ComboBoxItem Content="Automatic"/>
+          <ComboBoxItem Content="On"/>
+          <ComboBoxItem Content="Off"/>
+         </ComboBox>
+        </app:SettingRow>
         <app:SettingRow Title="Timeline preview" Description="Show a small picture of the video when you point at the timeline.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding SeekPreview}"/>
         </app:SettingRow>

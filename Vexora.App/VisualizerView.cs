@@ -18,6 +18,9 @@ public sealed class VisualizerView : FrameworkElement
     private bool _running, _paused;
     private string? _path;
 
+    /// <summary>Low-end PC mode: about 15 fps and lighter ribbons.</summary>
+    public bool LowPower { get; set; }
+
     public void Start(VlcAudioTap tap, VisualizerStyle style, long audioDelayMs, bool paused)
     {
         _tap = tap; _delayUs = audioDelayMs * 1000; _paused = paused;
@@ -44,7 +47,7 @@ public sealed class VisualizerView : FrameworkElement
     private void OnFrame(object? sender, EventArgs e)
     {
         double dt = _clock.Elapsed.TotalSeconds;
-        if (dt < 0.031 || _tap == null || _paused || !IsVisible) return;
+        if (dt < (LowPower ? 0.064 : 0.031) || _tap == null || _paused || !IsVisible) return;
         _clock.Restart();
         if (!_tap.Samples.Read(_tap.Clock - _delayUs, _window)) Array.Clear(_window);   // no data: the bars fall, nothing is invented
         float step = (float)Math.Min(dt, 0.1);
@@ -197,7 +200,7 @@ public sealed class VisualizerView : FrameworkElement
     /// </summary>
     private void DrawRibbons(DrawingContext dc, double w, double h, Color[] colors)
     {
-        const int strands = 14, points = 120;
+        int strands = LowPower ? 7 : 14, points = LowPower ? 70 : 120;
         Span<float> level = stackalloc float[] { _spectrum.Bass, _spectrum.Mid, _spectrum.Treble };
         for (int r = 0; r < 3; r++)
         {

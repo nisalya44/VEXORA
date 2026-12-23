@@ -7,6 +7,8 @@ Needs Windows 10/11 x64 and the .NET 10 SDK.
 
 Run publish\Vexora.exe. Keep the whole publish folder, including libvlc\.
 
+**Weak PC?** Preferences > *Low-end PC mode* (Automatic by default).
+
 ## Audio and subtitle shortcuts (Phase 2D)
 | Key | Action |
 |---|---|

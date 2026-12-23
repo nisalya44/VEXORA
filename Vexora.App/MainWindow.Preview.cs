@@ -31,7 +31,7 @@ public partial class MainWindow
         try
         {
             var path = _vm.PlayingPath;
-            if (!_settings.Current.Playback.SeekPreview || path == null || !File.Exists(path)
+            if (!_settings.Current.Playback.SeekPreview || LowEndOn || path == null || !File.Exists(path)
                 || AudioStage.Visibility == System.Windows.Visibility.Visible || _player.Native.VideoTrackCount <= 0)
             {
                 Timeline.HidePreview();
