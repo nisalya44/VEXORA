@@ -1438,5 +1438,5 @@ public partial class MainWindow : Window
     }
 
     private void Quit(object s, RoutedEventArgs e) => Close();
-    private void About(object s, RoutedEventArgs e) => MessageBox.Show(this, $"VEXORA {AppInfo.Version}\nPowered by {AppInfo.EngineVersion}", "About VEXORA");
+    private void About(object s, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
 }

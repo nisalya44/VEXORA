@@ -5,7 +5,10 @@
   <Border x:Name="Bar" DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
    <Grid Margin="{DynamicResource BarPad}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock Text="VEXORA" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,18,0"/>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+     <Image Source="{StaticResource VexoraLogo}" Height="28" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+     <TextBlock Text="VEXORA" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+    </StackPanel>
       <Menu x:Name="MainMenu" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Text}" VerticalAlignment="Center">
    <MenuItem Header="_Media">
     <MenuItem Header="Open File..." Tag="OpenFile" Click="OpenFile"/>
@@ -552,6 +555,7 @@
     </Grid>
     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
      <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
+     <Image Source="{StaticResource VexoraLogo}" Width="180" Margin="0,0,0,8" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
      <TextBlock Text="VEXORA" FontSize="44" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
      <TextBlock Text="Drop a video here or press Ctrl+O" FontSize="14" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
     </StackPanel>

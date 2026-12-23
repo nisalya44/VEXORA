@@ -9,6 +9,7 @@
    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="26" Click="Return" ToolTip="Close mini player (playback returns to VEXORA)" AutomationProperties.Name="Close mini player" chrome:WindowChrome.IsHitTestVisibleInChrome="True"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="10" Text="&#xE8BB;"/></Button>
    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="26" Click="Return" ToolTip="Return to main player" AutomationProperties.Name="Return to main player" chrome:WindowChrome.IsHitTestVisibleInChrome="True"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="13" Text="&#xE944;"/></Button>
    <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="26" Click="TogglePin" ToolTip="Always on top (right-click the title for more)" AutomationProperties.Name="Always on top" chrome:WindowChrome.IsHitTestVisibleInChrome="True"><TextBlock x:Name="PinIcon" FontFamily="Segoe MDL2 Assets" FontSize="13" Text="&#xE718;"/></Button>
+   <Image DockPanel.Dock="Left" Source="{StaticResource VexoraLogo}" Height="18" Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
    <TextBlock Text="{Binding Selected.Name}" Foreground="{DynamicResource Text}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
   <Border x:Name="Host" Background="Black" Margin="6,0,6,6"/>

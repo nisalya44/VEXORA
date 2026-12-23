@@ -1,6 +1,8 @@
 <Application x:Class="Vexora.App.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  ThemeMode="Dark">
  <Application.Resources>
-  <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Themes/Vexora.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary>
+  <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Themes/Vexora.xaml"/></ResourceDictionary.MergedDictionaries>
+   <BitmapImage x:Key="VexoraLogo" UriSource="pack://application:,,,/Assets/vexora-logo.png"/>
+  </ResourceDictionary>
  </Application.Resources>
 </Application>
