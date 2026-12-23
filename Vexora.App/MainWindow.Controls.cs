@@ -28,6 +28,13 @@ public partial class MainWindow
     {
         var icon = (System.Windows.Media.Geometry)FindResource(_player.IsPlaying ? "IcoPause" : "IcoPlay");
         if (!ReferenceEquals(PlayIcon.Data, icon)) PlayIcon.Data = icon;
+        // "Show controls in full screen" off: the bar stays away, but the pointer stays usable.
+        if (WindowStyle == WindowStyle.None && !_vm.ShowPlaylist && !_settings.Current.Playback.Engine.ShowControlsInFullscreen)
+        {
+            if (!_barHidden) HideControlBar(byKey: false);
+            Overlay.ClearValue(CursorProperty);
+            return;
+        }
         bool moved = false;
         if (ReadCursor(out var p))
         {

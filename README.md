@@ -259,3 +259,6 @@ VEXORA encrypts network addresses with Windows DPAPI (current user) before savin
 | A / Shift+C / Z | Cycle aspect ratio / crop / zoom |
 | D | Deinterlace on / off |
 | Ctrl+Q | Quit |
+
+## VLC-style settings
+Preferences has a new **Audio, Video & Codecs** page: interface behaviour, audio, video, subtitle, codec and network options. Time-stretching, volume normalization and replay gain apply after a restart; the other file options apply to the next file opened.

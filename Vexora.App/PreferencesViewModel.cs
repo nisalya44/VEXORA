@@ -168,6 +168,30 @@ public partial class PreferencesViewModel : ObservableObject, IDisposable
     }
     public bool AutoplayNext { get => P.AutoplayNext; set => Put(P.AutoplayNext, value, v => P.AutoplayNext = v, "Playback"); }
     public bool ClickToPause { get => P.ClickToPause; set => Put(P.ClickToPause, value, v => P.ClickToPause = v, "Playback"); }
+    private EngineSettings E => P.Engine;
+    public bool EngShowControlsInFullscreen { get => E.ShowControlsInFullscreen; set => Put(E.ShowControlsInFullscreen, value, v => E.ShowControlsInFullscreen = v, "Playback"); }
+    public bool EngPauseWhenMinimized { get => E.PauseWhenMinimized; set => Put(E.PauseWhenMinimized, value, v => E.PauseWhenMinimized = v, "Playback"); }
+    public bool EngStartVideoFullscreen { get => E.StartVideoFullscreen; set => Put(E.StartVideoFullscreen, value, v => E.StartVideoFullscreen = v, "Playback"); }
+    public bool EngSaveRecentItems { get => E.SaveRecentItems; set => Put(E.SaveRecentItems, value, v => E.SaveRecentItems = v, "Playback"); }
+    public bool EngEnableAudio { get => E.EnableAudio; set => Put(E.EnableAudio, value, v => E.EnableAudio = v, "Playback"); }
+    public bool EngAlwaysDefaultVolume { get => E.AlwaysDefaultVolume; set => Put(E.AlwaysDefaultVolume, value, v => E.AlwaysDefaultVolume = v, "Playback"); }
+    public bool EngTimeStretch { get => E.TimeStretch; set => Put(E.TimeStretch, value, v => E.TimeStretch = v, "Playback"); }
+    public bool EngNormalizeVolume { get => E.NormalizeVolume; set => Put(E.NormalizeVolume, value, v => E.NormalizeVolume = v, "Playback"); }
+    public double EngNormalizeLevel { get => E.NormalizeLevel; set => Put(E.NormalizeLevel, value, v => E.NormalizeLevel = v, "Playback"); }
+    public int EngReplayGain { get => E.ReplayGain; set => Put(E.ReplayGain, value, v => E.ReplayGain = v, "Playback"); }
+    public string EngAudioLanguage { get => E.AudioLanguage; set { Put(E.AudioLanguage, EngineSettings.CleanLanguage(value), v => E.AudioLanguage = v, "Playback"); OnPropertyChanged(); } }
+    public bool EngEnableVideo { get => E.EnableVideo; set => Put(E.EnableVideo, value, v => E.EnableVideo = v, "Playback"); }
+    public bool EngEnableSubtitles { get => E.EnableSubtitles; set => Put(E.EnableSubtitles, value, v => E.EnableSubtitles = v, "Playback"); }
+    public string EngSubtitleLanguage { get => E.SubtitleLanguage; set { Put(E.SubtitleLanguage, EngineSettings.CleanLanguage(value), v => E.SubtitleLanguage = v, "Playback"); OnPropertyChanged(); } }
+    public int EngSubtitleEncoding { get => E.SubtitleEncoding; set => Put(E.SubtitleEncoding, value, v => E.SubtitleEncoding = v, "Playback"); }
+    public string EngSubtitleFont { get => E.SubtitleFont; set { Put(E.SubtitleFont, EngineSettings.CleanFont(value), v => E.SubtitleFont = v, "Playback"); OnPropertyChanged(); } }
+    public int EngHardwareDecoding { get => E.HardwareDecoding; set => Put(E.HardwareDecoding, value, v => E.HardwareDecoding = v, "Playback"); }
+    public bool EngFastSeek { get => E.FastSeek; set => Put(E.FastSeek, value, v => E.FastSeek = v, "Playback"); }
+    public int EngSkipLoopFilter { get => E.SkipLoopFilter; set => Put(E.SkipLoopFilter, value, v => E.SkipLoopFilter = v, "Playback"); }
+    public bool EngPreloadMkv { get => E.PreloadMkv; set => Put(E.PreloadMkv, value, v => E.PreloadMkv = v, "Playback"); }
+    public int EngNetworkCache { get => Math.Max(0, Array.IndexOf(EngineSettings.CacheChoices, E.NetworkCacheMs)); set { if (value >= 0 && value < EngineSettings.CacheChoices.Length) Put(E.NetworkCacheMs, EngineSettings.CacheChoices[value], v => E.NetworkCacheMs = v, "Playback"); } }
+    public string EngHttpProxy { get => E.HttpProxy; set { Put(E.HttpProxy, EngineSettings.CleanProxy(value), v => E.HttpProxy = v, "Playback"); OnPropertyChanged(); } }
+    public bool EngRtspTcp { get => E.RtspTcp; set => Put(E.RtspTcp, value, v => E.RtspTcp = v, "Playback"); }
     public int WheelVertical { get => P.WheelVertical; set => Put(P.WheelVertical, value, v => P.WheelVertical = v, "Playback"); }
     public int WheelHorizontal { get => P.WheelHorizontal; set => Put(P.WheelHorizontal, value, v => P.WheelHorizontal = v, "Playback"); }
     public bool SeekPreview { get => P.SeekPreview; set => Put(P.SeekPreview, value, v => P.SeekPreview = v, "Playback"); }

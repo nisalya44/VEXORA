@@ -22,6 +22,7 @@
      <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8FD;" Width="26" VerticalAlignment="Center"/><TextBlock Text="Playlist"/></StackPanel></ListBoxItem>
      <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE765;" Width="26" VerticalAlignment="Center"/><TextBlock Text="Keyboard Shortcuts"/></StackPanel></ListBoxItem>
      <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE943;" Width="26" VerticalAlignment="Center"/><TextBlock Text="Advanced"/></StackPanel></ListBoxItem>
+     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE9E9;" Width="26" VerticalAlignment="Center"/><TextBlock Text="Audio, Video &amp; Codecs"/></StackPanel></ListBoxItem>
     </ListBox>
    </DockPanel>
   </Border>
@@ -368,6 +369,98 @@
      </StackPanel>
 
      <!-- ================= Advanced ================= -->
+     <StackPanel x:Name="Page7" Visibility="Collapsed">
+      <TextBlock Text="Interface" FontWeight="SemiBold" Margin="4,6,0,6"/>
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <app:SettingRow Title="Show controls in full screen" Description="Off: no control bar in full screen. Shortcuts and the mouse wheel still work.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngShowControlsInFullscreen}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Pause when minimized" Description="Playback resumes when you restore the window.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngPauseWhenMinimized}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Open videos in full screen" Description="Music stays in the window.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngStartVideoFullscreen}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Save recently played items" Description="Off: nothing new is added to Recent history.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngSaveRecentItems}"/>
+        </app:SettingRow>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="Audio" FontWeight="SemiBold" Margin="4,6,0,6"/>
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <app:SettingRow Title="Enable audio" Description="Applies to the next file you open.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngEnableAudio}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Always start at the default volume" Description="Ignores the last volume used. Set the level on the Playback page.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngAlwaysDefaultVolume}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Time-stretching audio" Description="Keeps the pitch normal at other speeds. Restart VEXORA to apply.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngTimeStretch}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Normalize volume" Description="Evens out loud and quiet parts. May not combine with the equalizer. Restart to apply.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngNormalizeVolume}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Normalize level" Description="0.5 to 10. Restart to apply.">
+         <TextBox Width="220" Height="30" VerticalContentAlignment="Center" Text="{Binding EngNormalizeLevel}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Replay gain" Description="Uses the gain tags in music files. Restart to apply.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding EngReplayGain}"><ComboBoxItem Content="None"/><ComboBoxItem Content="Track"/><ComboBoxItem Content="Album"/></ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="Preferred audio language" Description="Codes such as en,si. Empty = the file default.">
+         <TextBox Width="220" Height="30" VerticalContentAlignment="Center" Text="{Binding EngAudioLanguage}"/>
+        </app:SettingRow>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="Video and subtitles" FontWeight="SemiBold" Margin="4,6,0,6"/>
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <app:SettingRow Title="Enable video" Description="Off: sound only, from the next file.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngEnableVideo}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Enable subtitles" Description="Applies to the next file.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngEnableSubtitles}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Preferred subtitle language" Description="Codes such as en,si.">
+         <TextBox Width="220" Height="30" VerticalContentAlignment="Center" Text="{Binding EngSubtitleLanguage}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Subtitle encoding" Description="Change this if subtitle letters look broken.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding EngSubtitleEncoding}"><ComboBoxItem Content="Automatic"/><ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="Central European (1250)"/><ComboBoxItem Content="Cyrillic (1251)"/><ComboBoxItem Content="Western (1252)"/><ComboBoxItem Content="Arabic (1256)"/><ComboBoxItem Content="ISO-8859-1"/></ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="Subtitle font" Description="A font installed in Windows, such as Arial or Iskoola Pota.">
+         <TextBox Width="220" Height="30" VerticalContentAlignment="Center" Text="{Binding EngSubtitleFont}"/>
+        </app:SettingRow>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="Input and codecs" FontWeight="SemiBold" Margin="4,6,0,6"/>
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <app:SettingRow Title="Hardware-accelerated decoding" Description="Disable it if the picture glitches.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding EngHardwareDecoding}"><ComboBoxItem Content="Automatic"/><ComboBoxItem Content="Disabled"/><ComboBoxItem Content="Direct3D 11"/><ComboBoxItem Content="DirectX 9 (DXVA2)"/></ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="Fast seek" Description="Quicker but less exact jumps.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngFastSeek}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Skip H.264 loop filter" Description="Saves CPU on slow PCs, at lower quality.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding EngSkipLoopFilter}"><ComboBoxItem Content="None"/><ComboBoxItem Content="Non-reference"/><ComboBoxItem Content="Bidirectional"/><ComboBoxItem Content="Non-key"/><ComboBoxItem Content="All"/></ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="Preload MKV files in the same folder" Description="Needed for linked MKV chapters.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngPreloadMkv}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="Network caching" Description="Raise it if streams stutter.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding EngNetworkCache}"><ComboBoxItem Content="Default"/><ComboBoxItem Content="Low (0.3 s)"/><ComboBoxItem Content="Normal (1 s)"/><ComboBoxItem Content="High (3 s)"/><ComboBoxItem Content="Very high (10 s)"/></ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="HTTP proxy" Description="Such as http://host:8080. Passwords are not accepted.">
+         <TextBox Width="220" Height="30" VerticalContentAlignment="Center" Text="{Binding EngHttpProxy}"/>
+        </app:SettingRow>
+        <app:SettingRow Title="RTSP over TCP" Description="Helps when RTSP streams break up.">
+         <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EngRtspTcp}"/>
+        </app:SettingRow>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+
      <StackPanel x:Name="Page6" Visibility="Collapsed">
       <TextBlock Text="STORAGE" Style="{StaticResource SectionLabel}"/>
       <Border Style="{StaticResource Card}">

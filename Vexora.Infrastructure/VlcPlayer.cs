@@ -26,10 +26,15 @@ public sealed class VlcPlayer : IPlayer
 
     public SubtitleStyle SubtitleStyle { get; set; } = new();
 
-    public VlcPlayer()
+    private readonly Func<EngineSettings> _engine;
+
+    public VlcPlayer(Func<EngineSettings>? engine = null)
     {
+        _engine = engine ?? (() => new EngineSettings());
         LibVLCSharp.Shared.Core.Initialize();
-        _vlc = new LibVLC("--no-snapshot-preview", "--no-osd");
+        string[] basic = { "--no-snapshot-preview", "--no-osd" };
+        try { _vlc = new LibVLC(basic.Concat(_engine().StartupArguments()).ToArray()); }
+        catch (VLCException) { _vlc = new LibVLC(basic); }     // a refused audio option must never stop VEXORA from starting
         Native = new MediaPlayer(_vlc) { EnableKeyInput = false, EnableMouseInput = false };
         Native.EndReached += (_, _) => Ended?.Invoke();
         Native.EncounteredError += (_, _) => Failed?.Invoke();
@@ -113,6 +118,7 @@ public sealed class VlcPlayer : IPlayer
             ? new Media(_vlc, MediaSource.EngineLocation(source), FromType.FromLocation)
             : new Media(_vlc, source, FromType.FromPath);
         AddStyleOptions(media);
+        foreach (var option in _engine().MediaOptions()) media.AddOption(option);
         _expectedMedia = media.NativeReference;
         Native.Play(media);
     }
