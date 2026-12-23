@@ -97,6 +97,13 @@ public static class SubtitleRules
         }
     }
 
+    /// <summary>Why a text subtitle file cannot be read as UTF-8/UTF-16, or null.</summary>
+    public static string? TextProblem(string path)
+    {
+        if (new FileInfo(path).Length > MaxFileBytes) return "The subtitle file is larger than 20 MB.";
+        return ValidText(File.ReadAllBytes(path)) ? null : "The subtitle file is not UTF-8 text. Save it as UTF-8 first.";
+    }
+
     public static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
 
     /// <summary>Null when the queued file is still the one that was chosen.</summary>

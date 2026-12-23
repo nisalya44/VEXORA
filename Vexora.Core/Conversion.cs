@@ -16,6 +16,8 @@ public sealed record ConversionPreset(
     public int? CoverStream { get; init; }
     /// <summary>Set for one remux or stream export.</summary>
     public RemuxPlan? Remux { get; init; }
+    /// <summary>Set for one subtitle burn-in attempt.</summary>
+    public BurnPlan? Burn { get; init; }
     public override string ToString() => Name;
 }
 
@@ -23,6 +25,8 @@ public sealed record EngineCapabilities(IReadOnlySet<string> Encoders, IReadOnly
 {
     /// <summary>Hardware encoders that actually initialised, not merely ones FFmpeg lists.</summary>
     public IReadOnlySet<string> Hardware { get; init; } = new HashSet<string>();
+    public IReadOnlySet<string> Filters { get; init; } = new HashSet<string>();
+    public IReadOnlySet<string> Decoders { get; init; } = new HashSet<string>();
 }
 
 public sealed record SourceProbe(bool HasVideo, bool HasAudio, double? VideoSeconds, double? AudioSeconds, double? Seconds, string Summary, bool HasCover = false)
@@ -57,6 +61,8 @@ public sealed record ConversionRequest(string Source, string Output, ConversionP
     public AudioExportSettings? Audio { get; init; }
     /// <summary>Set only for remux / stream export jobs.</summary>
     public RemuxSettings? Remux { get; init; }
+    /// <summary>Set only for subtitle burn-in jobs.</summary>
+    public BurnSettings? Burn { get; init; }
 }
 public sealed record ConversionResult(ConversionState State, string Message);
 public sealed record EngineResult(bool Success, string Error);
@@ -151,6 +157,10 @@ public static class ConversionRules
             if (r.Remux != null && (r.Audio != null || (r.Encoding != null && !r.Remux.FrameAccurate))) return "A remux cannot also re-encode.";
             if (r.Remux is { FrameAccurate: true } exact && ExactClipRules.Validate(exact, r.Encoding) is { } badExact) return badExact;
             if (r.Remux != null && RemuxRules.Validate(r.Remux, r.Preset) is { } badRemux) return badRemux;
+            if (BurnRules.IsBurnPreset(r.Preset) != (r.Burn != null)) return "The subtitle burn settings are missing or do not suit this format.";
+            if (r.Burn != null && (r.Encoding == null || r.Remux != null || r.Audio != null)) return "Burning subtitles needs encoding settings.";
+            if (r.Burn != null && BurnRules.Validate(r.Burn) is { } badBurn) return badBurn;
+            if (r.Burn?.External is { } subs && SameFile(subs.Path, r.Output)) return "The output cannot be the subtitle file.";
             if (SameFile(r.Source, r.Output)) return "The output cannot be the source file.";
             if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(r.Output)))) return "The output folder does not exist.";
             if (Directory.Exists(r.Output)) return "The output name is an existing folder.";
@@ -339,6 +349,70 @@ public sealed class ConversionService
             }
             return true;
         }
+        // Burn-in: check everything again, encode (hardware first if asked), verify, then move into place.
+        async Task<ConversionResult> BurnAsync(SourceProbe source)
+        {
+            var b = r.Burn!;
+            var settings = r.Encoding!.Settings;
+            var caps = await _engine.GetCapabilitiesAsync(ct).ConfigureAwait(false);
+            if (Encoders.WhyUnavailable(r.Preset, settings, caps) is { } why) return End(ConversionState.Failed, why);
+            if (BurnRules.WhyNot(b.Codec, caps) is { } cannot) return End(ConversionState.Failed, cannot);
+            if (BurnRules.Picture(source) is not { Width: > 0, Height: > 0 }) return End(ConversionState.Failed, "The source has no video track.");
+            if (new FileInfo(r.Source).Length != b.SourceSize) return End(ConversionState.Failed, "The video changed since it was chosen. Add it again.");
+            double externalStart = 0;
+            var subtitles = source;
+            if (b.External is { } file)
+            {
+                if ((BurnRules.Changed(file) ?? BurnRules.Changed(b.Companion)) is { } stale) return End(ConversionState.Failed, stale);
+                var probed = await _engine.ProbeAsync(file.Path, ct).ConfigureAwait(false);
+                if (probed == null) return End(ConversionState.Failed, "The subtitle file is invalid or unsupported.");
+                subtitles = probed;
+                externalStart = probed.StartSeconds;
+            }
+            if (!subtitles.Streams.Any(s => s.Index == b.Stream && s.Type == MediaStreamType.Subtitle && s.Codec == b.Codec && (b.External != null || s.Language == b.Language)))
+                return End(ConversionState.Failed, "The chosen subtitle track is no longer there. Add the job again.");
+
+            var folder = Path.GetDirectoryName(Path.GetFullPath(r.Output))!;
+            long need = ConversionRules.RequiredBytes(new FileInfo(r.Source).Length, BurnRules.Length(source), r.Preset);
+            if (_freeBytes(folder) is { } free && free < need)
+                return End(ConversionState.Failed, $"Not enough disk space: about {need / 1048576:N0} MB needed, {free / 1048576:N0} MB free.");
+
+            temp = ConversionRules.TempPath(r.Output);
+            Move(ConversionState.Converting);
+            EngineResult run = new(false, "");
+            double? length = BurnRules.Length(source);
+            BurnPlan? plan = null;
+            int tried = 0;
+            foreach (var encoder in Encoders.Candidates(settings, caps))
+            {
+                tried++;
+                plan = new(b, source, settings, encoder, externalStart);
+                run = await _engine.RunAsync(r.Source, temp, r.Preset with { Burn = plan },
+                    (done, speed) => progress?.Report(ConversionRules.Progress(done, speed, length)), ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (run.Success) break;
+                Delete(temp);
+            }
+            if (!run.Success) return End(ConversionState.Failed, "Burning subtitles failed. " + run.Error);
+
+            Move(ConversionState.Validating);
+            if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return End(ConversionState.Failed, "The encoder produced no output.");
+            var made = await _engine.ProbeAsync(temp, ct).ConfigureAwait(false);
+            int Count(SourceProbe s, MediaStreamType type) => s.Streams.Count(x => x.Type == type);
+            var kept = BurnRules.Kept(plan!, r.Preset.Muxer);
+            if (made == null || !made.HasVideo || Count(made, MediaStreamType.Audio) != Count(source, MediaStreamType.Audio)
+                || Count(made, MediaStreamType.Subtitle) != kept.Count)
+                return End(ConversionState.Failed, "The output is missing tracks or cannot be read.");
+            if (length is > 0 && BurnRules.Length(made) is { } got && got < length - Math.Max(2, length.Value * 0.02))
+                return End(ConversionState.Failed, $"The output is incomplete ({got:0}s of {length:0}s). The source may be damaged.");
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, r.Output, r.Overwrite);
+            temp = null;
+            int lost = Count(source, MediaStreamType.Subtitle) - kept.Count - (b.External == null && !b.KeepTrack ? 1 : 0);
+            return End(ConversionState.Completed, $"Subtitles burned in with {plan!.Encoder}."
+                + (tried > 1 ? " An earlier hardware attempt failed, so this is the fallback." : "")
+                + (lost > 0 ? $" {lost} other subtitle track(s) could not be kept in {r.Preset.Extension}." : ""));
+        }
         Move(ConversionState.Preparing);
         try
         {
@@ -347,6 +421,7 @@ public sealed class ConversionService
 
             var source = await _engine.ProbeAsync(r.Source, ct).ConfigureAwait(false);
             if (source == null) return End(ConversionState.Failed, "The source file could not be read as media.");
+            if (r.Burn != null) return await BurnAsync(source).ConfigureAwait(false);
             if (r.Remux is { } remux)
             {
                 var (plan, why) = RemuxRules.Plan(r.Preset, remux, source, r.Encoding);

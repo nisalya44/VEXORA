@@ -16,6 +16,8 @@ public sealed record ConversionJob
     public AudioExportSettings? Audio { get; init; }
     /// <summary>Stream selection of a remux; null for other jobs.</summary>
     public RemuxSettings? Remux { get; init; }
+    /// <summary>Subtitle source and options of a burn-in; null for other jobs.</summary>
+    public BurnSettings? Burn { get; init; }
     public long SizeBytes { get; init; }
     public DateTime AddedUtc { get; init; }
     public DateTime? StartedUtc { get; init; }
@@ -165,7 +167,7 @@ public sealed class ConversionQueueService
         lock (_gate)
         {
             if (Claimed(r.Output)) return (null, "A queued job already writes to that file.");
-            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Audio = r.Audio, Remux = r.Remux, Overwrite = r.Overwrite,
+            job = new ConversionJob { Source = r.Source, Output = r.Output, PresetId = r.Preset.Id, Encoding = r.Encoding, Audio = r.Audio, Remux = r.Remux, Burn = r.Burn, Overwrite = r.Overwrite,
                 SizeBytes = Size(r.Source), AddedUtc = DateTime.UtcNow };
             _jobs.Add(job);
             Save();
@@ -819,7 +821,7 @@ public sealed class ConversionQueueService
         if (ct.IsCancellationRequested || engine == null || caps == null) return new(ConversionState.Cancelled, "Conversion cancelled.");
         try
         {
-            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).Concat(MetadataRules.Formats).Concat(ArtworkRules.Formats).Concat(ChapterEditRules.Formats).Concat(SubtitleRules.Formats).FirstOrDefault(p => p.Id == job.PresetId);
+            var preset = ConversionPresets.All.Concat(RemuxRules.Containers).Concat(MetadataRules.Formats).Concat(ArtworkRules.Formats).Concat(ChapterEditRules.Formats).Concat(SubtitleRules.Formats).Concat(BurnRules.Formats).FirstOrDefault(p => p.Id == job.PresetId);
             if (preset == null) return new(ConversionState.Failed, "This format is no longer available in VEXORA.");
             bool custom = job.Encoding != null && EncodingRules.Applies(preset);   // the service checks these
             bool available = MetadataRules.IsTagPreset(preset) || ArtworkRules.IsArtPreset(preset) || ChapterEditRules.IsChapterPreset(preset) || SubtitleRules.IsSubtitlePreset(preset) ? caps.Muxers.Contains(preset.Muxer)
@@ -827,7 +829,7 @@ public sealed class ConversionQueueService
             if (!custom && !available)
                 return new(ConversionState.Failed, $"The installed FFmpeg does not support {preset.Name}.");
             var service = new ConversionService(engine, _freeBytes);
-            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding, Audio = job.Audio, Remux = job.Remux },
+            return await service.ConvertAsync(new(job.Source, job.Output, preset, job.Overwrite) { Encoding = job.Encoding, Audio = job.Audio, Remux = job.Remux, Burn = job.Burn },
                 new Forward(p => Progressed?.Invoke(job.Id, p)), ct).ConfigureAwait(false);
         }
         catch (Exception ex) { return new(ConversionState.Failed, "Conversion failed. " + ex.Message); }

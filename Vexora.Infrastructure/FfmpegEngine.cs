@@ -5,7 +5,7 @@ using Vexora.Core;
 namespace Vexora.Infrastructure;
 
 /// <summary>Runs a user-installed FFmpeg as a separate process. Nothing from FFmpeg is linked into or shipped with VEXORA.</summary>
-public sealed class FfmpegEngine : IConversionEngine
+public sealed partial class FfmpegEngine : IConversionEngine
 {
     private readonly string _ffmpeg, _ffprobe;
     private FfmpegEngine(string ffmpeg, string ffprobe) { _ffmpeg = ffmpeg; _ffprobe = ffprobe; }
@@ -39,7 +39,9 @@ public sealed class FfmpegEngine : IConversionEngine
         var working = new HashSet<string>();
         foreach (var e in Encoders.Hardware.Where(names.Contains))
             if (await InitialisesAsync(e, ct).ConfigureAwait(false)) working.Add(e);
-        return new(names, Names(muxers.Out)) { Hardware = working };
+        var filters = await RunAsync(_ffmpeg, new[] { "-hide_banner", "-filters" }, null, ct).ConfigureAwait(false);
+        var decoders = await RunAsync(_ffmpeg, new[] { "-hide_banner", "-decoders" }, null, ct).ConfigureAwait(false);
+        return new(names, Names(muxers.Out)) { Hardware = working, Filters = Names(filters.Out), Decoders = Names(decoders.Out) };
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Tested = new();
@@ -347,6 +349,7 @@ public sealed class FfmpegEngine : IConversionEngine
 
     public async Task<EngineResult> RunAsync(string source, string tempOutput, ConversionPreset preset, Action<double, double?> progress, CancellationToken ct)
     {
+        if (preset.Burn != null) return await BurnAsync(source, tempOutput, preset, progress, ct).ConfigureAwait(false);
         double done = 0; double? speed = null;
         bool cover = preset.FromAudio && (await ProbeAsync(source, ct).ConfigureAwait(false))?.HasCover == true;
         var covers = new Dictionary<int, string>();
@@ -425,12 +428,13 @@ public sealed class FfmpegEngine : IConversionEngine
         return error.Length > 0 ? error : $"FFmpeg exited with code {code}.";
     }
 
-    private static async Task<(int Code, string Out, string Err)> RunAsync(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct)
+    private static async Task<(int Code, string Out, string Err)> RunAsync(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct, string? directory = null)
     {
         ct.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             // FFmpeg and FFprobe write UTF-8; the Windows default code page would garble titles and tags.
             StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8 };
+        if (directory != null) psi.WorkingDirectory = directory;
         foreach (var a in args) psi.ArgumentList.Add(a);      // no shell, no quoting problems
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start " + Path.GetFileName(exe));
         using var kill = ct.Register(() => { try { process.Kill(true); } catch { /* already gone */ } });

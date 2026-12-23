@@ -16,6 +16,7 @@
     <MenuItem Header="TV Guide..." Click="ShowTvGuide"/>
     <MenuItem Header="Recordings Library..." Click="ShowRecordings"/>
     <MenuItem Header="Convert / Save..." Click="ShowConvert"/>
+    <MenuItem Header="Burn Subtitles..." Click="ShowBurnSubtitles"/>
     <MenuItem Header="Remux / Export..." Click="ShowRemux"/>
     <MenuItem Header="Trim / Extract Clip..." Click="ShowClip"/>
     <MenuItem Header="Edit Metadata..." Click="ShowMetadata"/>
