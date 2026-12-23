@@ -194,12 +194,15 @@ public sealed class LibraryIndexer
     {
         var report = folders.Count == 0 ? new ScanReport(new List<LibraryItem>(), Array.Empty<string>()) : await _scanner.ScanDetailedAsync(folders, progress, ct, options).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();                       // last chance to leave the stored library untouched
-        var policy = new LibraryMergePolicy(folders, options.IncludeSubfolders, hideMissing, report.SkippedFolders);
+        // A drive can disconnect while it is being read without raising an error: its files must not be treated as deleted.
+        var skipped = report.SkippedFolders.Concat(folders.Select(LibraryRules.Key).Where(f => f.Length > 0 && !Directory.Exists(f)))
+            .Distinct(LibraryRules.PathComparer).ToList();
+        var policy = new LibraryMergePolicy(folders, options.IncludeSubfolders, hideMissing, skipped);
         DateTime now = _clock();
         return await _store.UpdateAsync(c =>
         {
             var merge = c.Merge(report.Items, policy, now, File.Exists);
-            return new LibraryRescanResult(c.Snapshot(true), merge, report.SkippedFolders, c.ExcludedCount);
+            return new LibraryRescanResult(c.Snapshot(true), merge, skipped, c.ExcludedCount);
         }).ConfigureAwait(false);
     }
 }

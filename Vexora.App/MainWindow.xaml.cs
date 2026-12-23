@@ -125,7 +125,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _settings.Changed -= OnSettingsChanged;
-            _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown(); _lib.FlushCache();
+            _mgr.Flush(); _av.Flush(); _video.Flush(); _vm.Shutdown(); _lib.Shutdown(); _lib.FlushCache();
             _settings.Flush();                    // one last, serialised write of everything
             _epg?.Recordings?.Dispose();
             _recorder?.Dispose();                 // before the shared LibVLC goes away
