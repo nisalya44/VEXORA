@@ -39,6 +39,7 @@ public interface IPlayer : IDisposable
     event Action<float>? BufferingChanged;   // cache fill 0..100 (LibVLC thread)
     event Action? PausedChanged;             // the engine paused (LibVLC thread)
     void TogglePause();
+    void NextFrame();
     void Stop();
     bool AddSubtitle(string path);
     bool Snapshot(string path);

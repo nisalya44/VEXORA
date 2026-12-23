@@ -207,6 +207,22 @@
         <app:SettingRow Title="Timeline preview" Description="Show a small picture of the video when you point at the timeline.">
          <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding SeekPreview}"/>
         </app:SettingRow>
+        <app:SettingRow Title="Mouse wheel up / down" Description="What scrolling over the video or control bar does.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding WheelVertical}" AutomationProperties.Name="Mouse wheel up / down">
+          <ComboBoxItem Content="Ignore"/>
+          <ComboBoxItem Content="Volume control"/>
+          <ComboBoxItem Content="Position control"/>
+          <ComboBoxItem Content="Position control reversed"/>
+         </ComboBox>
+        </app:SettingRow>
+        <app:SettingRow Title="Mouse wheel left / right" Description="Tilt wheel or sideways touchpad swipe.">
+         <ComboBox Width="220" Height="30" SelectedIndex="{Binding WheelHorizontal}" AutomationProperties.Name="Mouse wheel left / right">
+          <ComboBoxItem Content="Ignore"/>
+          <ComboBoxItem Content="Volume control"/>
+          <ComboBoxItem Content="Position control"/>
+          <ComboBoxItem Content="Position control reversed"/>
+         </ComboBox>
+        </app:SettingRow>
         <app:SettingRow Title="Seek forward" Description="How far the 'Seek forward' shortcut jumps.">
          <StackPanel Orientation="Horizontal">
           <Slider Width="200" Minimum="1" Maximum="120" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding SeekForward}"/>

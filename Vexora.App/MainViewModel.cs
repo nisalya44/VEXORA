@@ -726,7 +726,23 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand] private void SeekForwardShort() => SeekBy(Pb.ShortSeekForwardSeconds);
     [RelayCommand] private void SeekBackwardShort() => SeekBy(-Pb.ShortSeekBackwardSeconds);
 
-    private void SeekBy(int seconds)
+    public void StepFrame()
+    {
+        if (!HasLoadedMedia || !CanSeek) { Status = "Play a video first to step through frames"; return; }
+        _player.NextFrame();
+        Status = "Next frame";
+    }
+
+    public void StepSpeed(int direction)
+    {
+        var choices = PlaybackSettings.SpeedChoices;
+        Speed = direction == 0 ? 1 : direction > 0
+            ? choices.Where(c => c > Speed + 0.001).DefaultIfEmpty(choices[^1]).First()
+            : choices.Where(c => c < Speed - 0.001).DefaultIfEmpty(choices[0]).Last();
+        Status = "Speed " + Speed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x";
+    }
+
+    public void SeekBy(int seconds)
     {
         long length = _player.Length;
         if (length <= 0) { Status = "Nothing to seek in"; return; }

@@ -95,6 +95,9 @@ public sealed class PlaybackSettings
     public int CompletionPercent { get; set; } = ResumeRules.DefaultCompletionPercent;
     /// <summary>Phase 3C. Off (default): Stop forgets the position, as before. On: Stop keeps it.</summary>
     public bool KeepResumeOnStop { get; set; }
+    /// <summary>What each mouse wheel axis does over the video and the control bar (a <see cref="WheelAction"/> value).</summary>
+    public int WheelVertical { get; set; } = (int)WheelAction.Volume;
+    public int WheelHorizontal { get; set; } = (int)WheelAction.Position;
     public int SeekForwardSeconds { get; set; } = 10;
     public int SeekBackwardSeconds { get; set; } = 10;
     /// <summary>The shorter jump (Shift+arrows).</summary>
@@ -103,6 +106,8 @@ public sealed class PlaybackSettings
 
     public PlaybackSettings Sanitize()
     {
+        if (!Enum.IsDefined((WheelAction)WheelVertical)) WheelVertical = (int)WheelAction.Volume;
+        if (!Enum.IsDefined((WheelAction)WheelHorizontal)) WheelHorizontal = (int)WheelAction.Position;
         DefaultVolume = VolumeBoost.Clamp(DefaultVolume);
         ControlsHideSeconds = ControlBarRules.Clean(ControlsHideSeconds);
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;
@@ -229,6 +234,23 @@ public static class ShortcutActions
         new("ToggleControls", "Hide / show the control bar", "Video", "C"),
         new("SeekForwardShort", "Seek forward (short)", "Playback", "Shift+Right"),
         new("SeekBackwardShort", "Seek backward (short)", "Playback", "Shift+Left"),
+        // VLC-style extras. Added last so a key already saved for another action is never taken over.
+        new("SpeedUp", "Faster", "Playback", "OemCloseBrackets"),
+        new("SpeedDown", "Slower", "Playback", "OemOpenBrackets"),
+        new("SpeedNormal", "Normal speed", "Playback", "OemPlus"),
+        new("SeekForwardLong", "Seek forward 1 minute", "Playback", "Ctrl+Shift+Right"),
+        new("SeekBackwardLong", "Seek backward 1 minute", "Playback", "Ctrl+Shift+Left"),
+        new("NextFrame", "Next frame", "Playback", "E"),
+        new("ShowPosition", "Show position", "Playback", "T"),
+        new("Shuffle", "Shuffle on / off", "Playback", "R"),
+        new("Repeat", "Repeat mode", "Playback", "L"),
+        new("NextAudioDevice", "Next audio device", "Audio", "Shift+A"),
+        new("PrevSubtitle", "Previous subtitle track", "Subtitles", "Shift+V"),
+        new("CycleAspect", "Cycle aspect ratio", "Video", "A"),
+        new("CycleCrop", "Cycle crop", "Video", "Shift+C"),
+        new("CycleZoom", "Cycle zoom", "Video", "Z"),
+        new("ToggleDeinterlace", "Deinterlace on / off", "Video", "D"),
+        new("Quit", "Quit VEXORA", "General", "Ctrl+Q"),
     };
 
     public static ShortcutAction? Find(string id) => All.FirstOrDefault(a => a.Id == id);
@@ -245,7 +267,7 @@ public static class ShortcutGesture
         for (char c = 'A'; c <= 'Z'; c++) s.Add(c.ToString());
         for (int i = 0; i <= 9; i++) s.Add("D" + i);
         for (int i = 1; i <= 12; i++) s.Add("F" + i);
-        foreach (var k in new[] { "Space", "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown", "OemPlus", "OemMinus", "OemComma", "OemPeriod" }) s.Add(k);
+        foreach (var k in new[] { "Space", "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown", "OemPlus", "OemMinus", "OemComma", "OemPeriod", "OemOpenBrackets", "OemCloseBrackets" }) s.Add(k);
         return s;
     }
 
@@ -283,6 +305,7 @@ public static class ShortcutGesture
         parts[^1] = parts[^1] switch
         {
             "OemPlus" => "+", "OemMinus" => "-", "OemComma" => ",", "OemPeriod" => ".",
+            "OemOpenBrackets" => "[", "OemCloseBrackets" => "]",
             "PageUp" => "Page Up", "PageDown" => "Page Down",
             var k when k.Length == 2 && k[0] == 'D' && char.IsDigit(k[1]) => k[1].ToString(),
             var k => k

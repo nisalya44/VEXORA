@@ -85,6 +85,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) => { StartReminders(); Epg.Recordings ??= new RecordingSchedules(_settings.DataDirectory, Epg, Recorder); };
         Video.Loaded += (_, _) => Video.MediaPlayer = _player.Native;
         Overlay.KeyDown += Keys;
+        StartMouseWheel();
         // The video lives in its own overlay window. Without this the first click on the video leaves keyboard focus in a window
         // that has nothing focusable, so F, Space, Esc and the other shortcuts did nothing until you clicked the title bar.
         Overlay.Loaded += (_, _) => Overlay.Focus();
@@ -989,9 +990,61 @@ public partial class MainWindow : Window
             case "PrevBookmark": _bookmarks.Previous(); break;
             case "NextBookmark": _bookmarks.Next(); break;
             case "ShowBookmarks": OpenBookmarks(); break;
+            case "SpeedUp": _vm.StepSpeed(1); break;
+            case "SpeedDown": _vm.StepSpeed(-1); break;
+            case "SpeedNormal": _vm.StepSpeed(0); break;
+            case "SeekForwardLong": _vm.SeekBy(60); break;
+            case "SeekBackwardLong": _vm.SeekBy(-60); break;
+            case "NextFrame": _vm.StepFrame(); break;
+            case "ShowPosition": _vm.Status = _vm.Clock; break;
+            case "Shuffle": _mgr.ToggleShuffleCommand.Execute(null); _vm.Status = _mgr.Shuffle ? "Shuffle on" : "Shuffle off"; break;
+            case "Repeat": _mgr.CycleRepeatCommand.Execute(null); _vm.Status = _mgr.Repeat switch { 1 => "Repeat all", 2 => "Repeat one", _ => "Repeat off" }; break;
+            case "NextAudioDevice": NextAudioDevice(); break;
+            case "PrevSubtitle": PreviousSubtitle(); break;
+            case "CycleAspect":
+                _video.SetAspect(After(VideoOptions.AspectChoices.Select(c => c.Value).ToList(), _video.CurrentAspect));
+                _vm.Status = "Aspect ratio: " + _video.AspectText; break;
+            case "CycleCrop":
+                _video.SetCrop(After(VideoOptions.CropChoices.Select(c => c.Value).ToList(), _video.CurrentCrop));
+                _vm.Status = "Crop: " + _video.CropText; break;
+            case "CycleZoom":
+                _video.SetZoom(After(VideoOptions.ZoomChoices.ToList(), _video.CurrentZoom));
+                _vm.Status = "Zoom: " + _video.ZoomText; break;
+            case "ToggleDeinterlace":
+                _video.SetDeinterlace(_video.CurrentDeinterlace.Length == 0 ? "blend" : "");
+                _vm.Status = "Deinterlace: " + _video.DeinterlaceText; break;
+            case "Quit": Close(); break;
             default: return false;
         }
         return true;
+    }
+
+    private static T After<T>(IReadOnlyList<T> list, T current)
+    {
+        int i = 0;
+        while (i < list.Count && !Equals(list[i], current)) i++;
+        return list[(i + 1) % list.Count];                 // a custom value starts again at the first choice
+    }
+
+    private void NextAudioDevice()
+    {
+        _av.RefreshDevices();
+        var devices = _av.Devices.Where(d => d.Id.Length > 0).ToList();
+        if (devices.Count == 0) { _vm.Status = "No audio devices found"; return; }
+        var next = devices[(devices.FindIndex(d => d.IsActive) + 1) % devices.Count];
+        _av.SelectDevice(next.Id);
+        _vm.Status = "Audio device: " + next.Name;
+    }
+
+    private void PreviousSubtitle()
+    {
+        _av.RefreshTracks();
+        var tracks = _av.SubtitleTracks.ToList();
+        if (!tracks.Any(t => t.Id >= 0)) { _vm.Status = "No subtitle tracks"; return; }
+        int i = tracks.FindIndex(t => t.IsActive);
+        var previous = tracks[i <= 0 ? tracks.Count - 1 : i - 1];
+        _av.SelectSubtitle(previous.Id);
+        _vm.Status = "Subtitles: " + previous.Label;
     }
 
     // ---------------------------------------------------------------- Phase 2D: audio and subtitle menus, tools

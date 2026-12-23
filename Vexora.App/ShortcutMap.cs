@@ -42,7 +42,8 @@ public sealed class ShortcutMap
     public static bool TryFromKeyEvent(Key key, ModifierKeys mods, out string normalized, out string error)
     {
         key = NormalizeNumpad(key);
-        string token = key == Key.PageUp ? "PageUp" : key == Key.PageDown ? "PageDown" : key.ToString();
+        string token = key == Key.PageUp ? "PageUp" : key == Key.PageDown ? "PageDown"
+                       : key == Key.OemOpenBrackets ? "OemOpenBrackets" : key == Key.OemCloseBrackets ? "OemCloseBrackets" : key.ToString();   // these have two enum names
         var text = (mods.HasFlag(ModifierKeys.Windows) ? "Win+" : "") + (mods.HasFlag(ModifierKeys.Alt) ? "Alt+" : "")
                    + (mods.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "") + (mods.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + token;
         return ShortcutGesture.TryNormalize(text, out normalized, out error);
