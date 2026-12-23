@@ -82,6 +82,8 @@ public sealed class PlaybackSettings
     public bool SeekPreview { get; set; } = true;
     /// <summary>A single click on the video plays or pauses it.</summary>
     public bool ClickToPause { get; set; } = true;
+    /// <summary>The time label shows "-time left" instead of the total length.</summary>
+    public bool ShowTimeLeft { get; set; }
     /// <summary>Phase 7D. Real-time visualizer for audio-only files.</summary>
     public bool VisualizerEnabled { get; set; } = true;
     public VisualizerStyle VisualizerStyle { get; set; }

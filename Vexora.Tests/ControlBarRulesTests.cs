@@ -41,3 +41,14 @@ public class SeekSettingsTests
         Assert.Equal(1, new PlaybackSettings { ShortSeekForwardSeconds = 0 }.Sanitize().ShortSeekForwardSeconds);
     }
 }
+
+public class ClockTests
+{
+    [Fact]
+    public void ShowsTotalOrTimeLeft()
+    {
+        Assert.Equal("00:01:49 / 00:04:47", TimeFormat.Clock(109_600, 287_200, false));
+        Assert.Equal("00:01:49 / -00:02:58", TimeFormat.Clock(109_600, 287_200, true));
+        Assert.Equal("00:00:00 / 00:00:00", TimeFormat.Clock(0, 0, true));
+    }
+}

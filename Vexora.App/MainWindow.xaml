@@ -145,7 +145,7 @@
       </Border>
      </StackPanel>
      <StackPanel x:Name="TimeKeys" SizeChanged="FitControls" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-      <TextBlock Text="{Binding Clock, Mode=OneWay}" Foreground="{DynamicResource Text}" VerticalAlignment="Center" FontFamily="Consolas"/>
+      <TextBlock Text="{Binding Clock, Mode=OneWay}" MouseLeftButtonUp="ToggleClock" Cursor="Hand" Background="Transparent" ToolTip="Click to switch between total time and time left" Foreground="{DynamicResource Text}" VerticalAlignment="Center" FontFamily="Consolas"/>
       <TextBlock x:Name="ChapterLabel" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="240" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
      </StackPanel>
      <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis"/>
