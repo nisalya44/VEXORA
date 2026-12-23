@@ -761,6 +761,12 @@ public partial class MainWindow : Window
         if (new SubtitleTracksWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
     }
 
+    private void ShowBatchSubtitles(object s, RoutedEventArgs e)
+    {
+        var current = _vm.PlayingPath ?? _vm.Selected?.Path;
+        if (new SubtitleBatchWindow(_conversions, MediaSource.IsNetwork(current) ? null : current) { Owner = this }.ShowDialog() == true) OpenConversionQueue();
+    }
+
     private void ShowBatchMetadata(object s, RoutedEventArgs e)
     {
         var current = _vm.PlayingPath ?? _vm.Selected?.Path;

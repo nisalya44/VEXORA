@@ -192,3 +192,16 @@ Limitations:
 - ASS fonts are not embedded automatically.
 
 The result is a new `name_subtitles.ext` copy (numbered when taken). The original is never written. The output is checked with FFprobe (streams, codecs, languages, titles, flags, tags, chapters, subtitle entry counts, cover art, duration) and discarded if anything differs.
+
+## Batch embedded subtitle tracks (Phase 6H)
+
+**Media > Batch Embedded Subtitle Tracks...** changes the subtitle tracks of many local files. It uses the same rules, containers, codecs, limitations and verification as the single-file tool above.
+
+- All files: **Keep original**, **Add shared subtitle** (one .srt/.ass/.ssa/.vtt with title, language, default and forced) or **Remove all subtitles**.
+- Per file: follow the batch, keep, use the shared file, remove all, add its own file, or edit tracks individually. Changing a track switches that file to its own edit.
+- A shared or own file marked Default takes the Default flag from that file's existing subtitle tracks.
+- External files need MKV (all four types) or WebM (.vtt only). MP4, M4V and MOV cannot take one; their mov_text tracks can be edited or removed.
+- Each changed file is an independent queue job writing `name_subtitles.ext` (numbered when taken). Unchanged files are skipped and an unsuitable file is reported without stopping the others. Originals are never written.
+- The external file's size and SHA-256 are checked when queueing and again when the job runs.
+
+This changes copies of media files. **Embedded Subtitle Tracks...** does one file, **Add Subtitle File...** only affects playback, and **Remux / Export** extracts subtitles.

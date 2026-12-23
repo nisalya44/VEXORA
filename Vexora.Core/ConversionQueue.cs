@@ -455,25 +455,65 @@ public sealed class ConversionQueueService
     /// <summary>Queues a subtitle track edit that writes a new "_subtitles" copy.</summary>
     public (ConversionJob? Job, string? Error) AddSubtitles(string source, SourceProbe probe, SubtitleEdit edit, string folder)
     {
+        (ConversionJob? Job, string? Error) result;
+        lock (_gate)
+        {
+            result = QueueSubtitles(source, probe, edit, folder);
+            if (result.Job != null) Save();
+        }
+        if (result.Job != null) Changed?.Invoke();
+        return result;
+    }
+
+    /// <summary>
+    /// Queues one independent subtitle job per changed file, saving once. Unchanged files are left out;
+    /// a file that cannot be queued is reported and does not stop the others.
+    /// </summary>
+    public (IReadOnlyList<ConversionJob> Added, IReadOnlyList<(string Source, string Reason)> Rejected) AddSubtitleBatch(
+        IEnumerable<SubtitleBatchItem> items, SubtitleBatchOperation common, ExternalSubtitle? shared, string folder)
+    {
+        var added = new List<ConversionJob>();
+        var rejected = new List<(string, string)>();
+        lock (_gate)
+        {
+            foreach (var item in items)
+            {
+                try
+                {
+                    var plan = item.Plan(common, shared);
+                    if (plan.Problem != null) { rejected.Add((item.Source, plan.Problem)); continue; }
+                    if (plan.Edit == null) continue;
+                    var (job, error) = QueueSubtitles(item.Source, item.Probe!, plan.Edit, folder);
+                    if (job != null) added.Add(job);
+                    else rejected.Add((item.Source, error!));
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+                {
+                    rejected.Add((item.Source, "The path is not valid: " + ex.Message));
+                }
+            }
+            if (added.Count > 0) Save();
+        }
+        if (added.Count > 0) Changed?.Invoke();
+        return (added, rejected);
+    }
+
+    // Caller holds _gate and saves.
+    private (ConversionJob? Job, string? Error) QueueSubtitles(string source, SourceProbe probe, SubtitleEdit edit, string folder)
+    {
         if (SubtitleRules.FormatFor(source) is not { } format) return (null, "Subtitle tracks cannot be edited in this file type.");
         var settings = new RemuxSettings { Streams = MetadataRules.Streams(format, probe).Select(RemuxStreamPick.From).ToArray(), Subtitles = edit };
         if (SubtitleRules.Plan(format, settings, probe).Error is { } why) return (null, why);
         if (!File.Exists(source)) return (null, "The source file was not found.");
         if (!(Path.IsPathFullyQualified(folder) && Directory.Exists(folder))) return (null, "The output folder does not exist.");
         if (edit.Add is { } extra && SubtitleRules.Changed(extra) is { } stale) return (null, stale);
-        ConversionJob job;
-        lock (_gate)
-        {
-            if (_jobs.Any(j => Active(j) && j.Remux?.Subtitles is { } old && SubtitleRules.Same(old, edit)
-                    && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
-                return (null, "That change is already in the queue.");
-            job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_subtitles", format.Extension),
-                PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
-            _jobs.Add(job);
-            Save();
-        }
-        Changed?.Invoke();
+        if (_jobs.Any(j => Active(j) && j.Remux?.Subtitles is { } old && SubtitleRules.Same(old, edit)
+                && string.Equals(j.Source, source, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetDirectoryName(j.Output), Path.GetDirectoryName(Path.Combine(folder, "x")), StringComparison.OrdinalIgnoreCase)))
+            return (null, "That change is already in the queue.");
+        var job = new ConversionJob { Source = source, Output = UniqueOutput(folder, Path.GetFileNameWithoutExtension(source) + "_subtitles", format.Extension),
+            PresetId = format.Id, Remux = settings, SizeBytes = Size(source), AddedUtc = DateTime.UtcNow };
+        _jobs.Add(job);
         return (job, null);
     }
 
