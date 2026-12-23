@@ -55,6 +55,15 @@ public class MediaTitleTests
 public class TitleCorrectionTests
 {
     [Fact]
+    public void Mark_watched_is_saved()
+    {
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        new TitleRecordStore(file).MarkWatched("a.mkv");
+        Assert.True(new TitleRecordStore(file).Load()["a.mkv"].Watched);
+        File.Delete(file);
+    }
+
+    [Fact]
     public void Rejects_bad_numbers_and_accepts_good_ones()
     {
         Assert.Null(TitleCorrection.Create("a.mkv", TitleKind.Episode, "Show", "", "1", "x", ""));

@@ -21,6 +21,15 @@ public class TitleRecordStore(string file)
         return new(StringComparer.OrdinalIgnoreCase);
     }
 
+    public void MarkWatched(string path)
+    {
+        var records = Load();
+        if (!records.TryGetValue(path, out var record)) records[path] = record = new();
+        if (record.Watched) return;
+        record.Watched = true;
+        Save(records);
+    }
+
     public void Save(IReadOnlyDictionary<string, TitleRecord> records)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);

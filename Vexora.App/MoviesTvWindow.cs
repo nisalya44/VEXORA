@@ -14,7 +14,7 @@ public sealed class MoviesTvWindow : Window
     }
 
     private readonly TitleRecordStore _store;
-    private readonly Dictionary<string, TitleRecord> _records;
+    private Dictionary<string, TitleRecord> _records;
     private readonly Action<string> _play;
     private readonly List<LibraryRow> _rows;
     private List<ParsedTitle> _titles = new();
@@ -101,7 +101,16 @@ public sealed class MoviesTvWindow : Window
         }).Where(e => e.Text.Contains(_search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
         _list.ItemsSource = entries;
         _note.Text = tv && Series is { } s ? $"{s.Episodes.Count(e => Watched(e.Path))} of {s.Episodes.Count} files watched"
-            : entries.Count == 0 ? "Nothing here yet. Add video folders to the Library first." : $"{entries.Count} videos";
+            : entries.Count == 0 ? (_rows.Count == 0 ? "No videos in the Library yet. Add a video folder there first." : "Nothing in this view. Check the other views or clear the search.") : $"{entries.Count} videos";
+    }
+
+    /// <summary>Picks up watched marks saved while the window is open.</summary>
+    public void Refresh()
+    {
+        var selected = Selected?.Path;
+        _records = _store.Load();
+        Reload();
+        _list.SelectedItem = _list.Items.Cast<Entry>().FirstOrDefault(e => e.Title.Path == selected);
     }
 
     private void Play(ParsedTitle? t) { if (t is not null) _play(t.Path); }
@@ -119,6 +128,7 @@ public sealed class MoviesTvWindow : Window
 
     private void Change(string path, Action<TitleRecord> change)
     {
+        _records = _store.Load();
         if (!_records.TryGetValue(path, out var record)) _records[path] = record = new();
         change(record);
         try { _store.Save(_records); Reload(); }
