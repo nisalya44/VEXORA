@@ -57,6 +57,10 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<MediaItem> Playlist { get; } = new();
     public event Action<string>? Opened;
     public Func<bool, MediaItem?>? NextPicker;
+    /// <summary>Raised before a file or stream that is not in the list is added to it (leaves a Smart Playlist view first).</summary>
+    public Action? BeforeListEdit;
+    /// <summary>The list was rebuilt around what is loaded: find its place again.</summary>
+    public void Reindex() => _index = Selected == null ? -1 : Playlist.IndexOf(Selected);
     /// <summary>Asked when a saved position needs a decision (Resume mode "Ask", or the file changed). Shows the resume dialog.</summary>
     public Func<ResumePromptInfo, ResumePromptResult>? ConfirmResume;
     /// <summary>Raised after a resume record was added, changed, completed or removed (never on a plain playback tick).</summary>
@@ -103,6 +107,7 @@ public partial class MainViewModel : ObservableObject
         var plan = Plan(path, intent);
         if (plan == null) { Status = "Canceled"; return; }
         int i = IndexOfPath(path);
+        if (i < 0) { BeforeListEdit?.Invoke(); i = IndexOfPath(path); }
         if (i < 0) { Playlist.Add(new MediaItem(path)); i = Playlist.Count - 1; }
         Begin(i, plan);
     }
@@ -113,6 +118,7 @@ public partial class MainViewModel : ObservableObject
         if (!MediaSource.TryParse(address, out var url, out var error)) { Status = error; return false; }
         title = MediaSource.CleanTitle(title);
         int i = IndexOfPath(url);
+        if (i < 0) { BeforeListEdit?.Invoke(); i = IndexOfPath(url); }
         if (i < 0) { Playlist.Add(new MediaItem(url, title)); i = Playlist.Count - 1; }
         else if (title != null && Playlist[i].Title != title) Playlist[i] = Playlist[i] with { Title = title };
         Begin(i, new StartPlan(null, false, null));
@@ -505,6 +511,7 @@ public partial class MainViewModel : ObservableObject
             plan = Plan(targetPath, ResumeIntent.Policy);
             if (plan == null) { Status = "Canceled"; return; }
         }
+        if (files.Any(p => IndexOfPath(p) < 0)) BeforeListEdit?.Invoke();
         int first = Playlist.Count;
         foreach (var p in files)
         {

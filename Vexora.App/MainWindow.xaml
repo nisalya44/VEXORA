@@ -193,12 +193,34 @@
    <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0" SelectionChanged="TabsChanged">
     <TabItem Header="Playlist" Padding="10,5" FontSize="13"><Grid Margin="12,10,12,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <StackPanel>
      <DockPanel>
       <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Delete" Click="DeletePlaylist"/>
       <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="Rename" Click="RenamePlaylist"/>
       <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="New" Click="NewPlaylist"/>
       <ComboBox ItemsSource="{Binding Manager.Playlists}" SelectedItem="{Binding Manager.Current}" DisplayMemberPath="Label" Height="28"/>
      </DockPanel>
+     <DockPanel Margin="0,6,0,0">
+      <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="&#x2026;" ToolTip="Smart Playlist actions" AutomationProperties.Name="Smart Playlist actions" Click="SmartMenu">
+       <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="Play All" Tag="play" Click="SmartAction"/><MenuItem Header="Add to Queue" Tag="queue" Click="SmartAction"/><Separator/>
+        <MenuItem Header="Edit Rules..." Tag="edit" Click="SmartAction"/><MenuItem Header="Rename..." Tag="rename" Click="SmartAction"/>
+        <MenuItem Header="Duplicate" Tag="duplicate" Click="SmartAction"/><MenuItem Header="Delete" Tag="delete" Click="SmartAction"/>
+       </ContextMenu></Button.ContextMenu>
+      </Button>
+      <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="New Smart" Click="NewSmart"/>
+      <Grid>
+       <ComboBox ItemsSource="{Binding Manager.Smart.Items}" SelectedItem="{Binding Manager.Smart.Selected}" DisplayMemberPath="Label" Height="28" ToolTip="Smart Playlists"/>
+       <TextBlock Text="Smart Playlists" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Muted}" IsHitTestVisible="False">
+        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Manager.Smart.Selected}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+       </TextBlock>
+      </Grid>
+     </DockPanel>
+     <DockPanel Margin="0,6,0,0" Visibility="{Binding Manager.IsSmartActive, Converter={StaticResource Vis}}">
+      <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="{Binding Manager.BackText}" MaxWidth="180" Click="LeaveSmart"/>
+      <TextBlock Text="{Binding Manager.SmartBanner}" Foreground="{DynamicResource Accent}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
+     </StackPanel>
      <WrapPanel Grid.Row="1" Margin="0,8,0,0"><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="&#x25B6; Play All" ToolTip="Play this playlist from the first track" Command="{Binding Manager.PlayAllCommand}"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Add Files" Click="AddFiles"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Add Folder" Click="AddFolderToPlaylist"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Import" Click="ImportM3u"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Export" Click="ExportM3u"/><Button Style="{StaticResource PillButton}" Margin="0,0,6,6" Content="Clear" Click="ClearPlaylist"/></WrapPanel>
      <Grid Grid.Row="2">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -222,7 +244,7 @@
         </Grid>
        </DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock Text="This playlist is empty&#10;Add files, add a folder, or drop media here" TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+      <TextBlock TextAlignment="Center" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="This playlist is empty&#10;Add files, add a folder, or drop media here"/><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Manager.IsSmartActive}" Value="True"><Setter Property="Text" Value="No files match these rules"/></DataTrigger><DataTrigger Binding="{Binding Playlist.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
      </Grid>
     </Grid></TabItem>
     <TabItem Header="Library" Padding="10,5" FontSize="13"><Grid x:Name="LibPanel" Margin="12,10,12,0">

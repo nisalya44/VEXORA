@@ -62,6 +62,10 @@ public partial class MainWindow : Window
         _lib.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryViewModel.ViewMode)) Dispatcher.BeginInvoke(new Action(RestoreLibSelection), DispatcherPriority.Loaded); };
         RecentPanel.DataContext = _lib;
         _vm.Opened += path => { if (settings.Current.Playback.Engine.SaveRecentItems) _lib.Record(path); };
+        var smart = new SmartPlaylistManager(store.DataDirectory, _mgr, _vm);
+        _mgr.Smart = smart;
+        _lib.RowsPublished += smart.Update;
+        _lib.HistoryMatters = () => smart.UsesHistory;
         _vm.Opened += _ => _shotWin?.CurrentMediaChanged();           // keeps the "Current media" view in step with what plays
         _vm.ConfirmResume = AskResume;
         _vm.SubtitleSearchRequested += path => { ShowMainForDialog(); FindSubtitles(path); };
@@ -75,6 +79,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             await _mgr.LoadAsync();
+            await _mgr.Smart!.LoadAsync();
             await _shotStore.LoadAsync();
             _av.Load();
             _video.Load();
@@ -558,10 +563,42 @@ public partial class MainWindow : Window
         return w.ShowDialog() == true && box.Text.Trim().Length > 0 ? box.Text.Trim() : null;
     }
     private void NewPlaylist(object s, RoutedEventArgs e) { if (Prompt("New playlist", "My playlist") is { } n) _mgr.NewPlaylist(n); }
-    private void RenamePlaylist(object s, RoutedEventArgs e) { if (_mgr.Current != null && Prompt("Rename playlist", _mgr.Current.Data.Name) is { } n) _mgr.Rename(n); }
+    // ---- Smart Playlists ----
+    private async Task EditSmartAsync(SmartPlaylist source)
+    {
+        if (_mgr.Smart is not { } smart) return;
+        var w = new SmartPlaylistWindow(source, smart.Rows) { Owner = this };
+        if (w.ShowDialog() == true) await smart.SaveAsync(w.Result);
+    }
+    private async void NewSmart(object s, RoutedEventArgs e)
+    {
+        if (_mgr.Smart?.CanAdd != true) { _vm.Status = $"You can have up to {SmartRules.MaxPlaylists} Smart Playlists"; return; }
+        await EditSmartAsync(new SmartPlaylist { Conditions = { new SmartCondition(SmartField.MediaType, SmartOperator.Is, "Video") } });
+    }
+    private void SmartMenu(object s, RoutedEventArgs e) { var b = (Button)s; b.ContextMenu.PlacementTarget = b; b.ContextMenu.IsOpen = true; }
+    private async void SmartAction(object s, RoutedEventArgs e)
+    {
+        if (_mgr.Smart is not { } smart) return;
+        if (smart.Selected is not { } entry) { _vm.Status = "Choose a Smart Playlist first"; return; }
+        switch ((string)((FrameworkElement)s).Tag)
+        {
+            case "play": smart.PlayAll(); break;
+            case "queue": smart.AddToQueue(); break;
+            case "edit": await EditSmartAsync(entry.Data); break;
+            case "rename": if (Prompt("Rename Smart Playlist", entry.Data.Name) is { } n) { var d = entry.Data.Copy(); d.Name = n; await smart.SaveAsync(d); } break;
+            case "duplicate": if (smart.CanAdd) await smart.SaveAsync(entry.Data.Duplicate(entry.Data.Name + " (copy)")); break;
+            case "delete":
+                if (MessageBox.Show(this, $"Delete Smart Playlist \"{entry.Data.Name}\"?\nYour media files are not deleted.", "Delete Smart Playlist", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    await smart.DeleteAsync(entry);
+                break;
+        }
+    }
+    private void LeaveSmart(object s, RoutedEventArgs e) => _mgr.LeaveSmart();
+
+    private void RenamePlaylist(object s, RoutedEventArgs e) { if (!_mgr.IsSmartActive && _mgr.Current != null && Prompt("Rename playlist", _mgr.Current.Data.Name) is { } n) _mgr.Rename(n); }
     private void DeletePlaylist(object s, RoutedEventArgs e)
     {
-        if (_mgr.Current != null && MessageBox.Show(this, $"Delete playlist \"{_mgr.Current.Data.Name}\"?\nYour media files are not deleted.", "Delete playlist", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _mgr.DeleteCurrent();
+        if (!_mgr.IsSmartActive && _mgr.Current != null && MessageBox.Show(this, $"Delete playlist \"{_mgr.Current.Data.Name}\"?\nYour media files are not deleted.", "Delete playlist", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _mgr.DeleteCurrent();
     }
     private void AddFiles(object s, RoutedEventArgs e) => _mgr.AddPaths(Pick(Media, true));
     private async void AddFolderToPlaylist(object s, RoutedEventArgs e)
@@ -578,12 +615,12 @@ public partial class MainWindow : Window
         if (_mgr.HasNetworkEntries && MessageBox.Show(this,
                 "The exported file will contain the full stream addresses, including any passwords or tokens. It is not encrypted.\n\nContinue?",
                 "VEXORA", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        var d = new SaveFileDialog { Filter = "M3U8 playlist|*.m3u8", FileName = _mgr.Current?.Data.Name ?? "playlist" };
+        var d = new SaveFileDialog { Filter = "M3U8 playlist|*.m3u8", FileName = (_mgr.IsSmartActive ? string.Join("_", _mgr.ActiveSmartName.Split(Path.GetInvalidFileNameChars())) : _mgr.Current?.Data.Name) ?? "playlist" };
         if (d.ShowDialog(this) == true) _vm.Status = _mgr.Export(d.FileName);
     }
     private void ClearPlaylist(object s, RoutedEventArgs e)
     {
-        if (_vm.Playlist.Count == 0) return;
+        if (_vm.Playlist.Count == 0 || _mgr.IsSmartActive) return;
         if (_settings.Current.Playlist.ConfirmClear
             && MessageBox.Show(this, "Remove all tracks from this playlist?\nYour media files are not deleted.", "Clear playlist", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         _mgr.Clear();
@@ -592,7 +629,7 @@ public partial class MainWindow : Window
     private void RemoveTracks(object s, RoutedEventArgs e)
     {
         var sel = PlaylistList.SelectedItems.Cast<MediaItem>().ToList();
-        if (sel.Count == 0) return;
+        if (sel.Count == 0 || _mgr.IsSmartActive) return;
         if (sel.Count > 1 && _settings.Current.Playlist.ConfirmRemoveMultiple
             && MessageBox.Show(this, $"Remove {sel.Count} tracks from this playlist?\nYour media files are not deleted.", "Remove tracks", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         _mgr.Remove(sel);

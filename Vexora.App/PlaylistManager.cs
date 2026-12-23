@@ -45,9 +45,66 @@ public partial class PlaylistManager : ObservableObject
     [ObservableProperty] private int sort;     // 0 original, 1 A-Z, 2 Z-A, 3 type
     public string CountText => $"{_vm.Playlist.Count} tracks";
 
+    // ---- Smart Playlist view. While it is on, the player's list is calculated, and nothing in it is written to a manual playlist. ----
+    [ObservableProperty] private SmartPlaylistManager? smart;
+    public string? ActiveSmartId { get; private set; }
+    public string ActiveSmartName { get; private set; } = "";
+    public bool IsSmartActive => ActiveSmartId != null;
+    public string SmartBanner => $"Showing Smart Playlist \"{ActiveSmartName}\"";
+    public string BackText => $"Back to \"{Current?.Data.Name}\"";
+    public event Action? SmartLeft;
+
+    private void SetSmart(string? id, string name)
+    {
+        ActiveSmartId = id; ActiveSmartName = name;
+        OnPropertyChanged(nameof(IsSmartActive)); OnPropertyChanged(nameof(SmartBanner)); OnPropertyChanged(nameof(BackText));
+    }
+
+    public void ShowSmart(string id, string name, IReadOnlyList<string> paths)
+    {
+        SetSmart(id, name);
+        SetList(paths);
+        ClearBag();
+    }
+
+    public void RefreshSmart(IReadOnlyList<string> matches)
+    {
+        if (!IsSmartActive) return;
+        var current = _vm.Playlist.Select(m => m.Path).ToList();
+        var next = SmartRules.Refresh(current, matches, _vm.Selected?.Path);
+        if (!next.SequenceEqual(current)) SetList(next);          // the shuffle round carries on
+    }
+
+    private void SetList(IReadOnlyList<string> paths)
+    {
+        _loading = true;
+        _vm.Playlist.Clear();
+        foreach (var p in paths) _vm.Playlist.Add(new MediaItem(p));
+        _loading = false;
+        _vm.Reindex();
+        OnPropertyChanged(nameof(CountText));
+    }
+
+    /// <summary>Back to the selected manual playlist. What is playing keeps playing.</summary>
+    public void LeaveSmart()
+    {
+        if (!IsSmartActive) return;
+        SetSmart(null, "");
+        if (Current != null) Fill(Current);
+        _vm.Reindex();
+        SmartLeft?.Invoke();
+    }
+
+    private bool BlockedBySmart()
+    {
+        if (!IsSmartActive) return false;
+        _vm.Status = "A Smart Playlist is filled by its rules. Go back to a playlist to edit it.";
+        return true;
+    }
+
     public PlaylistManager(MainViewModel vm, ILibraryStore store, SettingsService settings)
     {
-        _vm = vm; _store = store; _settings = settings; vm.NextPicker = Pick;
+        _vm = vm; _store = store; _settings = settings; vm.NextPicker = Pick; vm.BeforeListEdit = LeaveSmart;
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _ = _store.SavePlaylistsAsync(Snapshot()); };
         vm.Playlist.CollectionChanged += (_, _) => { if (!_loading) SyncCurrent(); };
     }
@@ -66,6 +123,7 @@ public partial class PlaylistManager : ObservableObject
 
     private void SyncCurrent()
     {
+        if (IsSmartActive) { OnPropertyChanged(nameof(CountText)); return; }
         if (Current == null) return;
         Current.Data.Paths = _vm.Playlist.Select(m => m.Path).ToList();
         Current.Data.Titles = TitlesOf(_vm.Playlist.Select(m => new M3uEntry(m.Path, m.Title)));
@@ -103,7 +161,14 @@ public partial class PlaylistManager : ObservableObject
         if (st.Playlists.Any(p => p.Paths.Any(ProtectedUrl.IsLocked))) _vm.Status = ProtectedUrl.Help;
     }
 
-    partial void OnCurrentChanged(PlaylistEntry? value) { if (value == null || _loading) return; Fill(value); Save(); }
+    partial void OnCurrentChanged(PlaylistEntry? value)
+    {
+        if (value == null || _loading) return;
+        bool wasSmart = IsSmartActive;
+        SetSmart(null, "");
+        Fill(value); Save();
+        if (wasSmart) SmartLeft?.Invoke();
+    }
     partial void OnShuffleChanged(bool value) { ClearBag(); Save(); }
     partial void OnRepeatChanged(int value) => Save();
     partial void OnSearchChanged(string value) => ApplyView();
@@ -117,10 +182,10 @@ public partial class PlaylistManager : ObservableObject
     }
 
     public void NewPlaylist(string name) { var e = new PlaylistEntry(new PlaylistData { Name = name }); Playlists.Add(e); Current = e; }
-    public void Rename(string name) { if (Current == null) return; Current.Data.Name = name; Current.Refresh(); Save(); }
+    public void Rename(string name) { if (Current == null || BlockedBySmart()) return; Current.Data.Name = name; Current.Refresh(); Save(); }
     public void DeleteCurrent()
     {
-        if (Current == null) return;
+        if (Current == null || BlockedBySmart()) return;
         Playlists.Remove(Current);
         if (Playlists.Count == 0) Playlists.Add(new PlaylistEntry(new PlaylistData { Name = "Default" }));
         Current = Playlists[0]; Save();
@@ -128,9 +193,11 @@ public partial class PlaylistManager : ObservableObject
 
     public int AddPaths(IEnumerable<string> paths)
     {
+        var wanted = paths.ToList();
+        if (wanted.Count > 0) LeaveSmart();                     // a cancelled file dialog changes nothing
         var have = _vm.Playlist.Select(m => m.Path).ToHashSet(MediaSource.Comparer);
         int n = 0; _loading = true;
-        foreach (var p in paths) if ((MediaSource.IsNetwork(p) || File.Exists(p)) && have.Add(p)) { _vm.Playlist.Add(new MediaItem(p)); n++; }
+        foreach (var p in wanted) if ((MediaSource.IsNetwork(p) || File.Exists(p)) && have.Add(p)) { _vm.Playlist.Add(new MediaItem(p)); n++; }
         _loading = false; SyncCurrent();
         _vm.Status = n == 0 ? "Nothing new to add" : $"Added {n} track(s)";
         return n;
@@ -140,6 +207,7 @@ public partial class PlaylistManager : ObservableObject
     public bool AddStream(string address, string? title)
     {
         if (!MediaSource.TryParse(address, out var url, out var error)) { _vm.Status = error; return false; }
+        LeaveSmart();
         if (_vm.Playlist.Any(m => MediaSource.Same(m.Path, url))) { _vm.Status = "Already in this playlist"; return false; }
         var item = new MediaItem(url, MediaSource.CleanTitle(title));
         _vm.Playlist.Add(item);                                 // the collection change saves the playlist
@@ -149,11 +217,12 @@ public partial class PlaylistManager : ObservableObject
 
     public void Remove(IEnumerable<MediaItem> items) // playlist entries only, never files
     {
+        if (BlockedBySmart()) return;
         _loading = true; foreach (var m in items.ToList()) _vm.Playlist.Remove(m); _loading = false; SyncCurrent();
     }
-    public void Clear() { _loading = true; _vm.Playlist.Clear(); _loading = false; SyncCurrent(); }
+    public void Clear() { if (BlockedBySmart()) return; _loading = true; _vm.Playlist.Clear(); _loading = false; SyncCurrent(); }
 
-    private bool CanReorder() { if (Sort == 0 && Search.Length == 0) return true; _vm.Status = "Clear search and sorting to reorder"; return false; }
+    private bool CanReorder() { if (BlockedBySmart()) return false; if (Sort == 0 && Search.Length == 0) return true; _vm.Status = "Clear search and sorting to reorder"; return false; }
 
     public void Move(IList<MediaItem> sel, int delta)
     {
