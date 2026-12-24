@@ -49,3 +49,8 @@ dialog::backdrop{background:#000d}dialog form{text-align:right;margin-bottom:.5r
 @keyframes orbit{to{transform:rotate(360deg)}}
 @keyframes float{50%{transform:translateY(-12px)}}
 @media(prefers-reduced-motion:reduce){.hero::before,.hero::after,.hero>img:first-child{animation:none}.screen{transform:none}}
+nav a:hover,nav a[aria-current]{color:var(--accent)}
+.page{font-size:clamp(2.2rem,6vw,3.5rem)}
+.steps{padding:0;list-style-position:inside;display:grid;gap:1rem;margin:2rem 0}
+.steps li::marker{color:var(--accent);font-weight:700;font-size:1.4rem}.steps h2{display:inline;font-size:1.3rem}
+kbd{background:#000;border:1px solid #ffffff44;border-radius:5px;padding:0 .4em}

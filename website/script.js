@@ -40,7 +40,7 @@ for (let n = 8; n <= 20; n++) {
     const big = box.querySelector("img");
     big.src = img.src; big.alt = img.alt; box.showModal();
   };
-  b.append(img); gallery.append(b); next();
+  b.append(img); if (gallery) { gallery.append(b); next(); }
 }
 all(".card").forEach(el => el.onpointermove = e => {
   const r = el.getBoundingClientRect();
@@ -48,4 +48,4 @@ all(".card").forEach(el => el.onpointermove = e => {
   el.style.setProperty("--y", `${e.clientY - r.top}px`);
 });
 addEventListener("scroll", () => document.querySelector(".screen")
-  .style.setProperty("--tilt", Math.max(0, 14 - scrollY / 40)), { passive: true });
+  ?.style.setProperty("--tilt", Math.max(0, 14 - scrollY / 40)), { passive: true });
