@@ -19,3 +19,5 @@ Vexora.App/*.txt
 .wrangler/
 .dev.vars
 node_modules/
+
+artifacts/
