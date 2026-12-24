@@ -6,6 +6,8 @@
 - The mini player shows the visualizer for music instead of a black box.
 - Video and music opened from File Explorer ("Open with") now play.
 - Opening another file plays it in the VEXORA window that is already open.
+- Select several files and choose "Send to > VEXORA" to add them all to the playlist.
+- Numpad 0 goes back to the start of the video or song.
 
 # VEXORA 1.0.0-rc.3 (release candidate, not the stable release)
 
