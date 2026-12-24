@@ -8,6 +8,10 @@ public partial class App : System.Windows.Application
     private ThemeManager? _theme;
     private MainWindow? _main;
 
+    // Must match AppUserModelID in installer\vexora.iss.
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     public App() => DispatcherUnhandledException += (_, e) =>
     {
         var text = Redactor.Clean(e.Exception.ToString());        // addresses and keys never reach the log or the screen
@@ -26,6 +30,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(System.Windows.StartupEventArgs e)
     {
+        SetCurrentProcessExplicitAppUserModelID("Nisalya.VEXORA");   // before any window exists
         base.OnStartup(e);
         SessionEnding += (_, _) => _main?.SaveBeforeExit();       // logoff / shutdown: keep the playback position even if the app is closed abruptly
         // Settings and theme come first so the very first frame already uses the saved look and window size.

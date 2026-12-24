@@ -22,7 +22,13 @@ public sealed class NotificationPopup : Window
         Title = "VEXORA reminder"; Width = 380; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         WindowStyle = WindowStyle.ToolWindow; ShowInTaskbar = false; Topmost = true; ShowActivated = false;
         SetResourceReference(BackgroundProperty, "Surface"); SetResourceReference(ForegroundProperty, "Text");
-        Content = _body;
+        var logo = new System.Windows.Controls.Image { Height = 40, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) };
+        logo.SetResourceReference(System.Windows.Controls.Image.SourceProperty, "VexoraLogo");
+        var root = new StackPanel { Margin = _body.Margin };
+        _body.Margin = new Thickness(0);
+        root.Children.Add(logo);
+        root.Children.Add(_body);
+        Content = root;
         SizeChanged += (_, _) => { var a = SystemParameters.WorkArea; Left = a.Right - ActualWidth - 16; Top = a.Bottom - ActualHeight - 16; };
         _clock.Tick += (_, _) => Draw();
         _clock.Start();

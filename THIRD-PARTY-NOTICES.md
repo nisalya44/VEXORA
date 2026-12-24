@@ -7,7 +7,10 @@
 | CommunityToolkit.Mvvm | 8.4.2 | MIT, (c) .NET Foundation and Contributors | https://github.com/CommunityToolkit/dotnet |
 | .NET runtime and WPF | 10 | MIT, (c) .NET Foundation and Contributors | https://github.com/dotnet |
 
-FFmpeg is not distributed with VEXORA.
+FFmpeg is not distributed with VEXORA. The online installer can, if the user keeps the option ticked, download the
+FFmpeg 9.1 "essentials" build (GPL v3) directly from its builder, https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+(https://www.gyan.dev/ffmpeg/builds/). Its LICENSE and README, which name the source commit, are installed beside it.
+VEXORA runs it as a separate program.
 
 TMDb: This product uses the TMDB API but is not endorsed or certified by TMDB. https://www.themoviedb.org
 
