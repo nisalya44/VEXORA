@@ -2,5 +2,5 @@
 window.VEXORA = {
   version: "1.0.0-rc.4",
   repo: "https://github.com/nisalya44/VEXORA",
-  sizes: { offline: "74 MB", online: "3 MB", portable: "114 MB" }
+  sizes: { offline: "76.3 MB", online: "2.92 MB", portable: "114 MB" }
 };
