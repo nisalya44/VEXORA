@@ -1,3 +1,10 @@
+# VEXORA 1.0.0-rc.4 (release candidate, not the stable release)
+
+## Fixed in rc.4
+- The video or visualizer layer no longer stays on top of other apps after using the mini player.
+- Preferences and other VEXORA windows are kept above the video area.
+- The mini player shows the visualizer for music instead of a black box.
+
 # VEXORA 1.0.0-rc.3 (release candidate, not the stable release)
 
 First packaged build for Windows 10/11 x64: VLC-style player, library, playlists, subtitles, IPTV and guide,

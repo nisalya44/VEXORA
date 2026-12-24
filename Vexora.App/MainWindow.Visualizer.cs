@@ -62,6 +62,9 @@ public partial class MainWindow
             VisNeon.Content = playback.VisualizerNeon ? "Neon: On" : "Neon: Off";
             VisColor.Content = "Colour: " + playback.VisualizerPalette;
             VisStyle.IsEnabled = VisNeon.IsEnabled = VisColor.IsEnabled = enabled;
+            // The mini player is small and already shows the title, so the visualizer gets the whole area. With the
+            // visualizer switched off the header stays, so it can be switched on again.
+            AudioHeader.Visibility = _miniActive && enabled ? Visibility.Collapsed : Visibility.Visible;
             if (!enabled) { Visualizer.Stop(); _tap?.Stop(); }
             if (!loaded) return;
             if (!_metaDone && _player.Time > 300) ShowTrackInfo();

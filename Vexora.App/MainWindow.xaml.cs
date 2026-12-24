@@ -1441,6 +1441,7 @@ public partial class MainWindow : Window
         _prefWin = new PreferencesWindow(_settings, actions) { Owner = this };
         _prefWin.Closed += (_, _) => _prefWin = null;
         _prefWin.Show();
+        RaiseDialogs();
     }
 
     private void Quit(object s, RoutedEventArgs e) => Close();
