@@ -24,7 +24,7 @@ Get-ChildItem $root -Directory -Filter 'Vexora.*' | ForEach-Object {
 Run dotnet restore VEXORA.slnx
 Run dotnet build VEXORA.slnx -c Release --no-restore
 if (-not $SkipTests) { Run dotnet test VEXORA.slnx -c Release --no-build }
-Run dotnet publish Vexora.App -c Release -r win-x64 --self-contained true -p:DebugType=none -p:DebugSymbols=false -o $app
+Run dotnet publish Vexora.App -c Release -r win-x64 --self-contained true '-p:DebugType=none' '-p:DebugSymbols=false' -o $app
 
 # VideoLAN's package copies every architecture. Only win-x64 is used, and .lib files are for developers.
 foreach ($extra in 'libvlc\win-x86', 'libvlc\win-arm64') {
