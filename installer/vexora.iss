@@ -1,6 +1,7 @@
 ; Compiled by scripts\build-release.ps1, which passes AppVersion, SourceDir and OutputDir.
 ; With /DOnline it builds the small online installer instead. That one needs Inno Setup 6.5 or later and
 ; /DPayloadSha, /DPayloadZipSize, /DPayloadSize and /DPdfSha. /DBaseUrl overrides the download folder for testing.
+#define PdfName "VEXORA_User_Guide.pdf"
 #ifdef Online
   #if Ver < EncodeVer(6,5,0)
     #error The online installer needs Inno Setup 6.5 or later.
@@ -9,7 +10,6 @@
     #define BaseUrl "https://github.com/nisalya44/VEXORA/releases/download/v" + AppVersion
   #endif
   #define PayloadName "VEXORA-" + AppVersion + "-win-x64-portable.zip"
-  #define PdfName "VEXORA_User_Guide.pdf"
   ; Pinned GPL v3 build, downloaded from the builder's own release. VEXORA does not host or redistribute it.
   #define FfmpegVersion "9.1"
   #define FfmpegDir "ffmpeg-" + FfmpegVersion + "-essentials_build"
@@ -55,6 +55,7 @@ OutputBaseFilename=VEXORA-{#AppVersion}-win-x64-setup
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+Name: "userguide"; Description: "Install the User Guide (PDF)"; GroupDescription: "Help:"
 #ifdef Online
 Name: "ffmpeg"; Description: "Install FFmpeg - Recommended (114 MB download, GPL v3, from gyan.dev)"; GroupDescription: "Media tools (convert, trim, edit):"; Check: NeedsFfmpeg
 #endif
@@ -63,20 +64,19 @@ Name: "ffmpeg"; Description: "Install FFmpeg - Recommended (114 MB download, GPL
 #ifdef Online
 ; Everything here was downloaded, hash-checked and unpacked into {tmp} before installation starts.
 Source: "{tmp}\stage\app\*"; DestDir: "{app}"; Flags: external ignoreversion recursesubdirs createallsubdirs
-Source: "{tmp}\{#PdfName}"; DestDir: "{app}\Documentation"; Flags: external ignoreversion
+Source: "{tmp}\{#PdfName}"; DestDir: "{app}\Documentation"; Flags: external ignoreversion; Tasks: userguide
 Source: "{tmp}\stage\ff\{#FfmpegDir}\bin\ffmpeg.exe"; DestDir: "{app}\ffmpeg"; Flags: external ignoreversion; Tasks: ffmpeg
 Source: "{tmp}\stage\ff\{#FfmpegDir}\bin\ffprobe.exe"; DestDir: "{app}\ffmpeg"; Flags: external ignoreversion; Tasks: ffmpeg
 Source: "{tmp}\stage\ff\{#FfmpegDir}\LICENSE"; DestDir: "{app}\ffmpeg"; Flags: external ignoreversion; Tasks: ffmpeg
 Source: "{tmp}\stage\ff\{#FfmpegDir}\README.txt"; DestDir: "{app}\ffmpeg"; Flags: external ignoreversion; Tasks: ffmpeg
 #else
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\docs\{#PdfName}"; DestDir: "{app}\Documentation"; Flags: ignoreversion; Tasks: userguide
 #endif
 
 [Icons]
 Name: "{group}\VEXORA"; Filename: "{app}\Vexora.exe"; AppUserModelID: "Nisalya.VEXORA"
-#ifdef Online
-Name: "{group}\VEXORA User Guide"; Filename: "{app}\Documentation\{#PdfName}"; IconFilename: "{app}\Vexora.exe"
-#endif
+Name: "{group}\VEXORA User Guide"; Filename: "{app}\Documentation\{#PdfName}"; IconFilename: "{app}\Vexora.exe"; Tasks: userguide
 Name: "{autodesktop}\VEXORA"; Filename: "{app}\Vexora.exe"; Tasks: desktopicon; AppUserModelID: "Nisalya.VEXORA"
 
 [Registry]
@@ -85,6 +85,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\Vexora.exe"; Description: "{cm:LaunchProgram,VEXORA}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Documentation\{#PdfName}"; Description: "Open the User Guide"; Flags: shellexec nowait postinstall skipifsilent unchecked; Tasks: userguide
 
 ; No [UninstallDelete]: settings in %LocalAppData%\VEXORA and media files are never removed.
 
@@ -190,7 +191,8 @@ begin
 
   DownloadPage.Clear;
   DownloadPage.Add('{#BaseUrl}/{#PayloadName}', '{#PayloadName}', '{#PayloadSha}');
-  DownloadPage.Add('{#BaseUrl}/{#PdfName}', '{#PdfName}', '{#PdfSha}');
+  if WizardIsTaskSelected('userguide') then
+    DownloadPage.Add('{#BaseUrl}/{#PdfName}', '{#PdfName}', '{#PdfSha}');
   if Ffmpeg then
     DownloadPage.Add('{#FfmpegUrl}', '{#FfmpegDir}.zip', '{#FfmpegSha}');
 
