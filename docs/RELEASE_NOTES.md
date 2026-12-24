@@ -1,4 +1,4 @@
-# VEXORA 1.0.0-rc.2 (release candidate, not the stable release)
+# VEXORA 1.0.0-rc.3 (release candidate, not the stable release)
 
 First packaged build for Windows 10/11 x64: VLC-style player, library, playlists, subtitles, IPTV and guide,
 recording, conversion tools, and movie/TV details.
@@ -12,6 +12,5 @@ recording, conversion tools, and movie/TV details.
 - Not code-signed.
 - x64 only. `rtsps` is not supported.
 - FFmpeg is not included.
-- The new TMDb rate limiter must be deployed and verified separately.
 - Renaming a file loses its watched mark and manual corrections.
 - See README.md for the limits of individual tools.

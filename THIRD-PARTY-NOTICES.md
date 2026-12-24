@@ -18,3 +18,4 @@ VLC, VideoLAN and TMDb names and logos belong to their owners.
 
 VEXORA is licensed under GPL-3.0-or-later (see LICENSE). License texts for LibVLC and its plugins are in the licenses folder.
 Source code for VEXORA: https://github.com/nisalya44/VEXORA (use the tag matching your version). LibVLC source: https://code.videolan.org/videolan/vlc
+MIT license texts for CommunityToolkit and .NET, and the .NET third-party notices, are also in the licenses folder.
