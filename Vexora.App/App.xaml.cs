@@ -7,6 +7,7 @@ public partial class App : System.Windows.Application
 {
     private ThemeManager? _theme;
     private MainWindow? _main;
+    private SingleInstance? _instance;
 
     // Must match AppUserModelID in installer\vexora.iss.
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -32,6 +33,11 @@ public partial class App : System.Windows.Application
     {
         SetCurrentProcessExplicitAppUserModelID("Nisalya.VEXORA");   // before any window exists
         base.OnStartup(e);
+        var files = FilesFrom(e.Args);
+        _instance = new SingleInstance();
+        if (files.Length > 0 && !_instance.IsFirst && _instance.TrySend(files)) { Shutdown(); return; }
+        // Listen before building the window, so files sent while we start are queued, not lost.
+        _instance.Listen(f => Dispatcher.BeginInvoke(() => _main?.OpenFromShell(f)));
         SessionEnding += (_, _) => _main?.SaveBeforeExit();       // logoff / shutdown: keep the playback position even if the app is closed abruptly
         // Settings and theme come first so the very first frame already uses the saved look and window size.
         var store = new JsonLibraryStore();
@@ -46,10 +52,18 @@ public partial class App : System.Windows.Application
         MainWindow = window;
         _main = window;
         window.Show();
+        window.OpenFromShell(files);
     }
+
+    /// <summary>The existing files and folders on the command line, as full paths.</summary>
+    private static string[] FilesFrom(string[] args) => args
+        .Where(a => File.Exists(a) || Directory.Exists(a))
+        .Select(Path.GetFullPath)
+        .ToArray();
 
     protected override void OnExit(System.Windows.ExitEventArgs e)
     {
+        _instance?.Dispose();
         _theme?.Dispose();
         base.OnExit(e);
     }

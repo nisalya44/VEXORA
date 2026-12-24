@@ -81,6 +81,7 @@ public partial class MainWindow : Window
         RebuildShortcuts();
         StartShotButtonWatch();
         StartVisualizer();
+        StartShellOpen();
         StartControlBarWatch();
         StartSeekPreview();
         ApplyScale();
@@ -94,6 +95,7 @@ public partial class MainWindow : Window
             _video.Load();
             RestoreSession();
             SyncStartup(interactive: false);
+            _playlistReady = true;
             await _lib.LoadAsync();
         };
         Loaded += (_, _) => _recordings ??= new RecordingLibraryService(_settings.DataDirectory, Recorder, () => _epg?.Recordings?.Scheduler);
