@@ -49,3 +49,12 @@ all(".card").forEach(el => el.onpointermove = e => {
 });
 addEventListener("scroll", () => document.querySelector(".screen")
   ?.style.setProperty("--tilt", Math.max(0, 14 - scrollY / 40)), { passive: true });
+
+const toggle = document.getElementById("theme"), root = document.documentElement;
+const label = () => toggle.textContent = root.dataset.theme === "light" ? "Dark mode" : "Light mode";
+toggle.onclick = () => {
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  try { localStorage.theme = root.dataset.theme; } catch (e) {}
+  label();
+};
+label();

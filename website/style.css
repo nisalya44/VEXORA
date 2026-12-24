@@ -54,3 +54,10 @@ nav a:hover,nav a[aria-current]{color:var(--accent)}
 .steps{padding:0;list-style-position:inside;display:grid;gap:1rem;margin:2rem 0}
 .steps li::marker{color:var(--accent);font-weight:700;font-size:1.4rem}.steps h2{display:inline;font-size:1.3rem}
 kbd{background:#000;border:1px solid #ffffff44;border-radius:5px;padding:0 .4em}
+#theme{background:none;border:1px solid var(--accent);border-radius:99px;color:var(--text);padding:.3rem .9rem;font:inherit;cursor:pointer}
+:root[data-theme=light]{color-scheme:light;--bg:#f7f7f9;--panel:#fff;--accent:#c2560a;--text:#14151a;--muted:#575a63}
+[data-theme=light] nav{background:#f7f7f9ee}
+[data-theme=light] :is(.card,.shot,details){border:1px solid #0000001f}
+[data-theme=light] .btn:not(.ghost){color:#fff}
+[data-theme=light] .btn small{color:inherit}
+[data-theme=light] kbd{background:#eee;border-color:#0004}
