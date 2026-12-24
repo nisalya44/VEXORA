@@ -18,6 +18,7 @@ public partial class MiniPlayerWindow : Window
 
     /// <summary>The close or return button, Alt+F4 or the taskbar's Close.</summary>
     public event Action? ReturnRequested;
+    public event Action? PinChanged;
     /// <summary>Video width / height, or 0 for no fixed shape (music).</summary>
     public double Ratio { get; private set; }
 
@@ -85,6 +86,7 @@ public partial class MiniPlayerWindow : Window
         _settings.Current.Playback.MiniPlayerTopmost = !_settings.Current.Playback.MiniPlayerTopmost;
         _settings.Save();
         ApplyPin();
+        PinChanged?.Invoke();
     }
 
     private void ApplyPin()

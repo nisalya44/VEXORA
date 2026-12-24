@@ -52,6 +52,7 @@ public partial class MainWindow
                 _mini.ReturnRequested += async () => await ExitMiniAsync();
                 _mini.StateChanged += (_, _) => ApplyMinimizeRule();
                 _mini.KeyDown += Keys;
+                _mini.PinChanged += SyncOverlayOrder;
             }
             if (_miniControls == null)
             {
@@ -64,10 +65,11 @@ public partial class MainWindow
             VideoPlaceholder.Visibility = Visibility.Visible;
             if (!await MoveVideoAsync(toMini: true)) throw new InvalidOperationException("the video overlay did not follow");
             Overlay.Children.Add(_miniControls);
-            AudioHeader.LayoutTransform = new System.Windows.Media.ScaleTransform(0.7, 0.7);
             ShowMiniControls();
             _miniTimer.Start();
+            SyncOverlayOrder();
             Overlay.Focus();
+            UpdateVisualizer();
         }
         catch (Exception ex)
         {
@@ -93,7 +95,6 @@ public partial class MainWindow
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         if (_miniControls != null) Overlay.Children.Remove(_miniControls);
         Overlay.ClearValue(CursorProperty);
-        AudioHeader.LayoutTransform = System.Windows.Media.Transform.Identity;
         bool back = await MoveVideoAsync(toMini: false);
         _miniActive = false;
         VideoPlaceholder.Visibility = Visibility.Collapsed;
@@ -101,7 +102,9 @@ public partial class MainWindow
         _mini?.Hide();
         ApplyMinimizeRule();
         Activate();
+        SyncOverlayOrder();
         Overlay.Focus();
+        UpdateVisualizer();
         _surfaceTimer.Stop(); _surfaceTimer.Start();
         if (!back) _vm.Status = "If the video area stays blank, restart VEXORA";
     }

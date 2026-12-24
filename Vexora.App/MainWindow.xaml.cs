@@ -81,6 +81,7 @@ public partial class MainWindow : Window
         RebuildShortcuts();
         StartShotButtonWatch();
         StartVisualizer();
+        StartShellOpen();
         StartControlBarWatch();
         StartSeekPreview();
         ApplyScale();
@@ -94,6 +95,7 @@ public partial class MainWindow : Window
             _video.Load();
             RestoreSession();
             SyncStartup(interactive: false);
+            _playlistReady = true;
             await _lib.LoadAsync();
         };
         Loaded += (_, _) => _recordings ??= new RecordingLibraryService(_settings.DataDirectory, Recorder, () => _epg?.Recordings?.Scheduler);
@@ -1036,6 +1038,9 @@ public partial class MainWindow : Window
         if (e.OriginalSource is TextBoxBase) return;                       // typing in a text box never triggers a shortcut
         if (e.Key == Key.Escape && _miniActive) { ToggleMiniPlayer(); e.Handled = true; return; }
         if (e.Key == Key.Escape && WindowStyle == WindowStyle.None) { ToggleFullscreen(); e.Handled = true; return; }
+        // Only the numpad 0 goes back to the start (it sends Insert when Num Lock is off).
+        if (Keyboard.Modifiers == ModifierKeys.None && (e.Key == Key.NumPad0 || (e.Key == Key.Insert && !Keyboard.IsKeyToggled(Key.NumLock))))
+        { _vm.SeekFraction(0); e.Handled = true; return; }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (_keys.TryGet(key, Keyboard.Modifiers, out var id) && Run(id)) e.Handled = true;
     }
@@ -1441,6 +1446,7 @@ public partial class MainWindow : Window
         _prefWin = new PreferencesWindow(_settings, actions) { Owner = this };
         _prefWin.Closed += (_, _) => _prefWin = null;
         _prefWin.Show();
+        RaiseDialogs();
     }
 
     private void Quit(object s, RoutedEventArgs e) => Close();

@@ -1,3 +1,14 @@
+# VEXORA 1.0.0-rc.4 (release candidate, not the stable release)
+
+## Fixed in rc.4
+- The video or visualizer layer no longer stays on top of other apps after using the mini player.
+- Preferences and other VEXORA windows are kept above the video area.
+- The mini player shows the visualizer for music instead of a black box.
+- Video and music opened from File Explorer ("Open with") now play.
+- Opening another file plays it in the VEXORA window that is already open.
+- Select several files and choose "Send to > VEXORA" to add them all to the playlist.
+- Numpad 0 goes back to the start of the video or song.
+
 # VEXORA 1.0.0-rc.3 (release candidate, not the stable release)
 
 First packaged build for Windows 10/11 x64: VLC-style player, library, playlists, subtitles, IPTV and guide,

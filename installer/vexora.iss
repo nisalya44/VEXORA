@@ -78,6 +78,8 @@ Source: "..\docs\{#PdfName}"; DestDir: "{app}\Documentation"; Flags: ignoreversi
 Name: "{group}\VEXORA"; Filename: "{app}\Vexora.exe"; AppUserModelID: "Nisalya.VEXORA"
 Name: "{group}\VEXORA User Guide"; Filename: "{app}\Documentation\{#PdfName}"; IconFilename: "{app}\Vexora.exe"; Tasks: userguide
 Name: "{autodesktop}\VEXORA"; Filename: "{app}\Vexora.exe"; Tasks: desktopicon; AppUserModelID: "Nisalya.VEXORA"
+; "Send to > VEXORA" opens every selected file at once.
+Name: "{usersendto}\VEXORA"; Filename: "{app}\Vexora.exe"
 
 [Registry]
 ; Only removes the "Start with Windows" entry on uninstall; setup never creates it.
