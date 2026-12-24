@@ -358,3 +358,7 @@ Online movie and TV details and posters come from the TMDB API. The notice and l
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Website: https://www.themoviedb.org
+
+## License
+
+VEXORA is licensed under [GPL-3.0-or-later](LICENSE). Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

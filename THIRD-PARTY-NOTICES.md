@@ -16,5 +16,5 @@ TMDb: This product uses the TMDB API but is not endorsed or certified by TMDB. h
 
 VLC, VideoLAN and TMDb names and logos belong to their owners.
 
-**Before public release:** include the full LGPL-2.1 (and GPL, if GPL plugins are shipped) license texts and
-confirm how the corresponding source is offered. See docs/RELEASE_CHECKLIST.md.
+VEXORA is licensed under GPL-3.0-or-later (see LICENSE). License texts for LibVLC and its plugins are in the licenses folder.
+Source code for VEXORA: https://github.com/nisalya44/VEXORA (use the tag matching your version). LibVLC source: https://code.videolan.org/videolan/vlc

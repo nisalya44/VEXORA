@@ -39,7 +39,8 @@ foreach ($required in 'Vexora.exe', 'coreclr.dll', 'libvlc\win-x64\libvlc.dll', 
 $forbidden = Get-ChildItem $app -Recurse -File | Where-Object { $_.Name -match '\.(key|env|pfx|dpapi|log|pdb)$|^\.dev\.vars$|^subtitle-keys' }
 if ($forbidden) { throw "Files that must not ship: $($forbidden.FullName -join ', ')" }
 
-Copy-Item docs\USER_GUIDE.md, THIRD-PARTY-NOTICES.md, "docs\RELEASE_NOTES.md" $app
+Copy-Item licenses $app -Recurse
+Copy-Item LICENSE, docs\USER_GUIDE.md, THIRD-PARTY-NOTICES.md, "docs\RELEASE_NOTES.md" $app
 
 $zip = Join-Path $out "VEXORA-$version-win-x64-portable.zip"
 Compress-Archive -Path "$app\*" -DestinationPath $zip -CompressionLevel Optimal
