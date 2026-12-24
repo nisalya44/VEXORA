@@ -1,4 +1,4 @@
-# VEXORA 1.0.0-rc.1 (release candidate, not the stable release)
+# VEXORA 1.0.0-rc.2 (release candidate, not the stable release)
 
 First packaged build for Windows 10/11 x64: VLC-style player, library, playlists, subtitles, IPTV and guide,
 recording, conversion tools, and movie/TV details.
