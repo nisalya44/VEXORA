@@ -9,6 +9,9 @@ Windows 10 or 11, 64-bit. The .NET runtime is included.
 The files are not code-signed, so Windows SmartScreen may warn you. Check the download against `SHA256SUMS.txt` first:
 `Get-FileHash .\<file> -Algorithm SHA256`
 
+**Online installer:** `VEXORA-<version>-win-x64-online-setup.exe` is a small download that fetches VEXORA, this guide
+as a PDF and, optionally, FFmpeg during setup. It needs an internet connection.
+
 ## First-time setup
 1. Open a file or folder from the top bar.
 2. Add folders to the Library; folder monitoring keeps it up to date.

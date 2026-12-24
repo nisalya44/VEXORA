@@ -1,4 +1,4 @@
-# Builds the VEXORA release candidate: tests, self-contained publish, portable ZIP, installer, checksums.
+# Builds the VEXORA release candidate: tests, self-contained publish, portable ZIP, offline and online installers, User Guide PDF, checksums.
 # Usage:  powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 [-SkipTests] [-SkipInstaller]
 param([switch]$SkipTests, [switch]$SkipInstaller)
 $ErrorActionPreference = 'Stop'
@@ -44,17 +44,28 @@ Copy-Item docs\USER_GUIDE.md, THIRD-PARTY-NOTICES.md, "docs\RELEASE_NOTES.md" $a
 $zip = Join-Path $out "VEXORA-$version-win-x64-portable.zip"
 Compress-Archive -Path "$app\*" -DestinationPath $zip -CompressionLevel Optimal
 
+$pdf = Join-Path $out 'VEXORA_User_Guide.pdf'
+Copy-Item docs\VEXORA_User_Guide.pdf $pdf
+
 if (-not $SkipInstaller) {
-    $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+    $iscc = $env:ISCC
+    if (-not $iscc) { $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source }
     if (-not $iscc) {
         $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" |
             Where-Object { Test-Path $_ } | Select-Object -First 1
     }
     if (-not $iscc) { throw 'Inno Setup 6 not found. Install it (winget install JRSoftware.InnoSetup) or pass -SkipInstaller.' }
     Run $iscc "/DAppVersion=$version" "/DSourceDir=$app" "/DOutputDir=$out" installer\vexora.iss
+
+    # The online installer carries the hashes of exactly these two release assets.
+    $pdfSha = (Get-FileHash $pdf -Algorithm SHA256).Hash.ToLower()
+    $zipSha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    $zipSize = (Get-Item $zip).Length
+    $appSize = (Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
+    Run $iscc /DOnline "/DAppVersion=$version" "/DOutputDir=$out" "/DPayloadSha=$zipSha" "/DPayloadZipSize=$zipSize" "/DPayloadSize=$appSize" "/DPdfSha=$pdfSha" installer\vexora.iss
 }
 
-Get-ChildItem $out -File | Where-Object Extension -in '.zip', '.exe' | ForEach-Object {
+Get-ChildItem $out -File | Where-Object Extension -in '.zip', '.exe', '.pdf' | ForEach-Object {
     "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
 } | Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
 Get-Content (Join-Path $out 'SHA256SUMS.txt')

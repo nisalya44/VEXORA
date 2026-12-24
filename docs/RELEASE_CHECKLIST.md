@@ -36,5 +36,15 @@ Fixed: error log in the install folder; windowless process after a startup failu
 - [ ] Folder monitoring, themes, preferences backup and restore, Low-end PC mode
 - [ ] Network stream, IPTV, mini player
 
+## Online installer (publish the draft release first; NOT RUN yet)
+- [ ] Owner accepts the download of the GPL v3 FFmpeg build from gyan.dev
+- [ ] Clean Windows 10 and 11 install, with and without FFmpeg; playback works without it
+- [ ] Compatible FFmpeg on PATH: the option is hidden. Media tools work with the downloaded one
+- [ ] Disconnect during download, retry, cancel; low disk space
+- [ ] Wrong hash is rejected and nothing is installed
+- [ ] Custom folder, all users, upgrade, uninstall (keeps `%LocalAppData%\VEXORA`)
+- [ ] "VEXORA User Guide" shortcut opens the PDF
+- [ ] Offline installer and portable ZIP still work
+
 ## Stable build
 Remove `VersionSuffix` in `Directory.Build.props`, rebuild and retest.

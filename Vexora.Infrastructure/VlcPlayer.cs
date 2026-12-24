@@ -51,6 +51,9 @@ public sealed class VlcPlayer : IPlayer
         if (vlc is null && hdr.Count > 0) try { vlc = new LibVLC(audio.Concat(hdr).ToArray()); } catch (VLCException) { }   // refused: carry on without it
         if (vlc is null) try { vlc = new LibVLC(audio); } catch (VLCException) { vlc = new LibVLC(basic); }   // a refused option must never stop VEXORA from starting
         _vlc = vlc;
+        // LibVLC would otherwise appear as "VLC media player" in the Windows volume mixer. The HTTP agent stays as before.
+        var libVer = _vlc.Version.Split(' ')[0];
+        _vlc.SetUserAgent("VEXORA", $"VLC/{libVer} LibVLC/{libVer}");
         Native = new MediaPlayer(_vlc) { EnableKeyInput = false, EnableMouseInput = false };
         Native.EndReached += (_, _) => Ended?.Invoke();
         Native.EncounteredError += (_, _) => Failed?.Invoke();
