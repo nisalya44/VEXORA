@@ -31,3 +31,21 @@ dialog{margin:auto;max-width:96vw;max-height:96vh;background:var(--panel);border
 dialog::backdrop{background:#000d}dialog form{text-align:right;margin-bottom:.5rem}dialog img{display:block;max-height:82vh;margin:auto}
 .js .reveal{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .6s}.js .reveal.in{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.js .reveal{opacity:1;transform:none;transition:none}}
+
+/* showpiece hero */
+.hero{position:relative;overflow:hidden}
+.hero::before,.hero::after{content:"";position:absolute;left:50%;top:-140px;width:720px;height:720px;margin-left:-360px;border-radius:50%;border:2px solid transparent;border-top-color:#f97316aa;border-bottom-color:#f9731633;animation:orbit 14s linear infinite;pointer-events:none}
+.hero::after{top:-240px;width:920px;height:920px;margin-left:-460px;animation-duration:22s;animation-direction:reverse}
+.hero>*{position:relative;z-index:1}
+.hero>img:first-child{animation:float 5s ease-in-out infinite;filter:drop-shadow(0 0 35px #f97316aa)}
+.screen{transform:perspective(1400px) rotateX(calc(var(--tilt,14) * 1deg));transform-origin:top}
+.big:hover{transform:translateY(-3px);box-shadow:0 0 60px #f97316}
+.card{border:1px solid #ffffff14;transition:border-color .3s,opacity .6s,transform .6s}
+.card:hover{border-color:var(--accent);background:radial-gradient(280px at var(--x,50%) var(--y,0%),#f973162e,transparent),var(--panel)}
+#screenshots{max-width:1400px}
+.gallery{grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
+.shot:first-child{grid-column:1/-1}
+.shot img{transition:transform .4s}.shot:hover img{transform:scale(1.04)}
+@keyframes orbit{to{transform:rotate(360deg)}}
+@keyframes float{50%{transform:translateY(-12px)}}
+@media(prefers-reduced-motion:reduce){.hero::before,.hero::after,.hero>img:first-child{animation:none}.screen{transform:none}}
