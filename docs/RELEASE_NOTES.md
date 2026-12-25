@@ -1,3 +1,10 @@
+# VEXORA 1.0.0-rc.5 (release candidate, not the stable release)
+
+## New in rc.5
+- - New VEXORA logo and icons.
+- Scroll the mouse wheel over the progress bar to seek.
+- Ctrl+Z brings back removed tracks, cleared or deleted playlists and removed queue entries.
+
 # VEXORA 1.0.0-rc.4 (release candidate, not the stable release)
 
 ## Fixed in rc.4

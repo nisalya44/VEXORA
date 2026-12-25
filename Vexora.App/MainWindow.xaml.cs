@@ -661,8 +661,8 @@ public partial class MainWindow : Window
         _mgr.Remove(sel);
     }
     private void QueueMove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.MoveQueue(m, int.Parse((string)((FrameworkElement)s).Tag)); }
-    private void QueueRemove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.Queue.Remove(m); }
-    private void QueueClear(object s, RoutedEventArgs e) => _mgr.Queue.Clear();
+    private void QueueRemove(object s, RoutedEventArgs e) { if (QueueList.SelectedItem is MediaItem m) _mgr.RemoveQueued(m); }
+    private void QueueClear(object s, RoutedEventArgs e) => _mgr.ClearQueue();
     private void Ctx(object s, RoutedEventArgs e)
     {
         var parts = ((string)((FrameworkElement)s).Tag).Split('|');
@@ -1042,7 +1042,8 @@ public partial class MainWindow : Window
         if (Keyboard.Modifiers == ModifierKeys.None && (e.Key == Key.NumPad0 || (e.Key == Key.Insert && !Keyboard.IsKeyToggled(Key.NumLock))))
         { _vm.SeekFraction(0); e.Handled = true; return; }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (_keys.TryGet(key, Keyboard.Modifiers, out var id) && Run(id)) e.Handled = true;
+        if (_keys.TryGet(key, Keyboard.Modifiers, out var id) && Run(id)) { e.Handled = true; return; }
+        if (key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) { _mgr.Undo(); e.Handled = true; }
     }
 
     private bool Run(string id)

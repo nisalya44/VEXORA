@@ -26,7 +26,8 @@ public partial class MainWindow
 
     private void VerticalWheel(object sender, MouseWheelEventArgs e)
     {
-        var action = (WheelAction)_settings.Current.Playback.WheelVertical;
+        // Over the progress bar the wheel always seeks, whatever it does elsewhere.
+        var action = e.OriginalSource is TimelineBar ? WheelAction.Position : (WheelAction)_settings.Current.Playback.WheelVertical;
         if (action == WheelAction.Ignore) return;
         ApplyWheel(action, _wheelY.Add(e.Delta));
         e.Handled = true;
