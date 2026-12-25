@@ -1,3 +1,9 @@
+# VEXORA 1.0.0-rc.7 (release candidate, not the stable release)
+
+## New in rc.7
+- Button outlines show only when you point at them.
+- The Library button opens and closes the side panel.
+
 # VEXORA 1.0.0-rc.6 (release candidate, not the stable release)
 
 ## New in rc.6
