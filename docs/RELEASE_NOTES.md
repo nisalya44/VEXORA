@@ -1,7 +1,18 @@
+# VEXORA 1.0.0-rc.6 (release candidate, not the stable release)
+
+## New in rc.6
+- SubDL results also work without setup in official builds.
+- OpenSubtitles search works without any setup in official builds. More subtitle websites.
+- Find subtitles: buttons for more subtitle websites (including Sinhala sites) and for adding your OpenSubtitles or SubDL key.
+- Clearer VEXORA-style buttons.
+- Extra Loud now unlocks volume up to 800% (400% without it). It no longer changes the tone.
+- The gain in dB is shown next to the volume, and the percentage is now linear (50% = -6.02 dB).
+- The default volume for new installs is 100%.
+
 # VEXORA 1.0.0-rc.5 (release candidate, not the stable release)
 
 ## New in rc.5
-- - New VEXORA logo and icons.
+- New VEXORA logo and icons.
 - Scroll the mouse wheel over the progress bar to seek.
 - Ctrl+Z brings back removed tracks, cleared or deleted playlists and removed queue entries.
 

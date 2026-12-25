@@ -41,6 +41,18 @@ jobs:
           $dir = "$env:RUNNER_TEMP\inno"
           Start-Process $setup -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/SP-', '/CURRENTUSER', "/DIR=$dir"
           "ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Add the OpenSubtitles key
+        shell: pwsh
+        env:
+          OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_KEY }}
+        run: |
+          if ($env:OPENSUBTITLES_KEY) { Set-Content -NoNewline -Path opensubtitles.key -Value $env:OPENSUBTITLES_KEY }
+          elseif ($env:GITHUB_REF -like 'refs/tags/*') { throw 'Add the OPENSUBTITLES_KEY repository secret before releasing.' }
+      - name: Add the SubDL key (optional)
+        shell: pwsh
+        env:
+          SUBDL_KEY: ${{ secrets.SUBDL_KEY }}
+        run: if ($env:SUBDL_KEY) { Set-Content -NoNewline -Path subdl.key -Value $env:SUBDL_KEY }
       - name: Build, test and package
         shell: pwsh
         run: ./scripts/build-release.ps1

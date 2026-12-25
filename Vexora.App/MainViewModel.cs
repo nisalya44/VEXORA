@@ -148,7 +148,6 @@ public partial class MainViewModel : ObservableObject
         _player = player;
         _settings = settings;
         ApplyDefaults(initial: true);
-        _player.ExtraLoud = settings.Current.Session.ExtraLoud;
         settings.Changed += OnSettingsChanged;
         var ui = Dispatcher.CurrentDispatcher;
         // VLC raises events on its own thread; hop to the UI thread.
@@ -216,6 +215,11 @@ public partial class MainViewModel : ObservableObject
     private void OnSettingsChanged(string section)
     {
         if (section is "Playback" or SettingsService.All) ApplyDefaults(initial: false);
+        if (section == SettingsService.All)
+        {
+            if (_volume > MaxVolume) Volume = MaxVolume;
+            OnPropertyChanged(nameof(ExtraLoud)); OnPropertyChanged(nameof(MaxVolume));
+        }
         if (section is "General" or SettingsService.All)
         {
             var s = _settings.Current;
@@ -478,11 +482,12 @@ public partial class MainViewModel : ObservableObject
         get => _volume;
         set
         {
-            value = VolumeBoost.Clamp(value);
+            value = VolumeBoost.Clamp(value, ExtraLoud);     // every slider, key and wheel path ends here
             bool wasBoosted = IsBoosted;
             _player.Volume = value;
             if (!SetProperty(ref _volume, value)) return;
             OnPropertyChanged(nameof(IsBoosted)); OnPropertyChanged(nameof(IsHighBoost));
+            OnPropertyChanged(nameof(GainText)); OnPropertyChanged(nameof(VolumeTip));
             if (IsBoosted && !wasBoosted) Status = VolumeBoost.Describe(value);
             if (_settings.Current.Session.Volume != value) { _settings.Current.Session.Volume = value; _settings.Save(); }
         }
@@ -494,12 +499,16 @@ public partial class MainViewModel : ObservableObject
         {
             if (_settings.Current.Session.ExtraLoud == value) return;
             _settings.Current.Session.ExtraLoud = value;
-            _player.ExtraLoud = value;
+            if (!value && _volume > VolumeBoost.NormalMax) Volume = VolumeBoost.NormalMax;   // before the slider range shrinks
             _settings.Save();
             OnPropertyChanged();
-            Status = value ? "Extra Loud on: much louder, more distortion. Turn down if the speakers crackle" : "Extra Loud off";
+            OnPropertyChanged(nameof(MaxVolume)); OnPropertyChanged(nameof(VolumeTip));
+            Status = value ? "Extra Loud on: up to 800%. Warning: distortion, clipping and dangerously loud sound are possible" : "Extra Loud off: maximum 400%";
         }
     }
+    public int MaxVolume => VolumeBoost.MaxFor(ExtraLoud);
+    public string GainText => VolumeBoost.GainText(_volume);
+    public string VolumeTip => $"Volume {_volume}%  |  Gain {GainText}. 100% is normal, maximum {MaxVolume}%.";
     public bool IsBoosted => _volume > VolumeBoost.Nominal;
     public bool IsHighBoost => _volume > 200;
     public double Speed { get => _speed; set { SetProperty(ref _speed, value); _player.Rate = (float)value; } }

@@ -178,7 +178,7 @@ public sealed class OpenSubtitlesProvider(HttpClient client, Func<string?> apiKe
     }
 }
 
-public sealed class SubdlProvider(HttpClient client, Func<string?> apiKey) : ISubtitleProvider
+public sealed class SubdlProvider(HttpClient client, Func<string?> apiKey, bool shared = false) : ISubtitleProvider
 {
     private readonly ProviderHttp _http = new(client, "subdl.com", "api.subdl.com");
     public string Name => "SubDL";
@@ -187,6 +187,7 @@ public sealed class SubdlProvider(HttpClient client, Func<string?> apiKey) : ISu
 
     public async Task<IReadOnlyList<SubtitleSearchResult>> SearchAsync(SubtitleSearchRequest request, CancellationToken token)
     {
+        if (shared) return await SearchSharedAsync(request, token);
         var url = "https://api.subdl.com/api/v2/files/search?filename=" + Uri.EscapeDataString(request.FileName)
             + "&languages=" + request.Language.ToUpperInvariant() + "&episode_scope=exact&subs_per_page=30"
             + "&type=" + (request.Release.Episode != null ? "tv" : "movie");
@@ -211,6 +212,41 @@ public sealed class SubdlProvider(HttpClient client, Func<string?> apiKey) : ISu
         return list;
     }
 
+    /// <summary>
+    /// For the key built into VEXORA: the v1 search, whose files download from dl.subdl.com without the key, so each user has
+    /// their own daily download limit and only searches count against the shared key.
+    /// </summary>
+    private async Task<IReadOnlyList<SubtitleSearchResult>> SearchSharedAsync(SubtitleSearchRequest request, CancellationToken token)
+    {
+        var r = request.Release;
+        if (r.Title.Length == 0) return Array.Empty<SubtitleSearchResult>();
+        var url = "https://api.subdl.com/api/v1/subtitles?api_key=" + Uri.EscapeDataString(SubtitleHttp.HeaderKey(apiKey()))
+            + "&film_name=" + Uri.EscapeDataString(r.Title) + "&languages=" + request.Language.ToUpperInvariant()
+            + "&subs_per_page=30&releases=1&type=" + (r.Episode != null ? "tv" : "movie");
+        if (r.Season != null && r.Episode != null) url += $"&season_number={r.Season}&episode_number={r.Episode}";
+        else if (r.Year != null) url += "&year=" + r.Year;
+        using var doc = JsonDocument.Parse(await _http.SendAsync(HttpMethod.Get, new Uri(url), _ => { }, token));
+        var root = doc.RootElement;
+        var list = new List<SubtitleSearchResult>();
+        if (root.Bool("status") == false) return list;
+        var match = root.Items("results").FirstOrDefault();
+        foreach (var s in root.Items("subtitles"))
+        {
+            var link = s.Str("url")?.Split('?')[0];       // never carry a key into the download address
+            var release = s.Str("release_name") ?? s.Str("name");
+            if (link == null || !link.StartsWith("/subtitle/") || string.IsNullOrWhiteSpace(release)) continue;
+            list.Add(new SubtitleSearchResult
+            {
+                Provider = Name, DownloadKey = link, ReleaseName = release,
+                Language = SubtitleLanguages.Normalize(s.Str("lang") ?? s.Str("language")),
+                HearingImpaired = s.Bool("hi"), Fps = s.Num("fps"),
+                Title = match.Str("name"), Year = r.Episode == null ? match.Int("year") : null,
+                Season = s.Int("season"), Episode = s.Int("episode")
+            });
+        }
+        return list;
+    }
+
     /// <summary>SubDL's page does not document the shape of "url", so both full and relative forms are accepted, on subdl.com only.</summary>
     internal static Uri Resolve(string link) =>
         link.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? new Uri(link)
@@ -219,7 +255,7 @@ public sealed class SubdlProvider(HttpClient client, Func<string?> apiKey) : ISu
         : new Uri("https://dl.subdl.com/" + (link.TrimStart('/').StartsWith("subtitle/") ? "" : "subtitle/") + link.TrimStart('/'));
 
     public Task<byte[]> DownloadAsync(SubtitleSearchResult result, CancellationToken token) =>
-        _http.SendAsync(HttpMethod.Get, Resolve(result.DownloadKey), Authorize, token);
+        _http.SendAsync(HttpMethod.Get, Resolve(result.DownloadKey), shared ? _ => { } : Authorize, token);
 }
 
 /// <summary>Needs no key or account. Uses Podnapisi's JSON search, the same one open-source subtitle tools use.</summary>

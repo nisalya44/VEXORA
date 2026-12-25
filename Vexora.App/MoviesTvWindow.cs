@@ -50,8 +50,8 @@ public sealed partial class MoviesTvWindow : Window
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         Button Add(string text, Action click)
         {
-            var b = new Button { Content = text, Margin = new Thickness(8, 0, 0, 0), MinWidth = 80 };
-            b.SetResourceReference(StyleProperty, "PillButton");
+            var b = new Button { Content = text, Margin = new Thickness(8, 8, 0, 0), MinWidth = 80 };
+            b.SetResourceReference(StyleProperty, text == "Play" ? "AccentButton" : "PillButton");
             b.Click += (_, _) => click();
             buttons.Children.Add(b);
             return b;

@@ -2,7 +2,7 @@
   <!-- One place for the release version. Remove VersionSuffix for the stable 1.0.0 build. -->
   <PropertyGroup>
     <VersionPrefix>1.0.0</VersionPrefix>
-    <VersionSuffix>rc.5</VersionSuffix>
+    <VersionSuffix>rc.6</VersionSuffix>
     <Product>VEXORA</Product>
     <Company>VEXORA</Company>
     <Deterministic>true</Deterministic>

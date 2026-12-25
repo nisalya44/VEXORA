@@ -5,66 +5,53 @@ namespace Vexora.Tests;
 public class VolumeBoostTests
 {
     [Theory]
-    [InlineData(0, 0)] [InlineData(50, 50)] [InlineData(100, 100)] [InlineData(150, 114)]
-    [InlineData(200, 126)] [InlineData(300, 144)] [InlineData(400, 158)]
-    public void EngineValueForUserVolume(int user, int engine) => Assert.Equal(engine, VolumeBoost.ToEngine(user));
+    [InlineData(50, -6.02)] [InlineData(100, 0)] [InlineData(125, 1.94)] [InlineData(150, 3.52)] [InlineData(200, 6.02)]
+    [InlineData(250, 7.96)] [InlineData(300, 9.54)] [InlineData(400, 12.04)] [InlineData(500, 13.98)]
+    [InlineData(600, 15.56)] [InlineData(700, 16.90)] [InlineData(800, 18.06)]
+    public void DecibelsMatchThePercentage(int percent, double db) => Assert.Equal(db, VolumeBoost.Decibels(percent), 2);
+
+    [Fact]
+    public void GainTextCoversMutedAndSigns()
+    {
+        Assert.Equal("Muted", VolumeBoost.GainText(0));
+        Assert.Equal("0.00 dB", VolumeBoost.GainText(100));
+        Assert.Equal("-6.02 dB", VolumeBoost.GainText(50));
+        Assert.Equal("+6.02 dB", VolumeBoost.GainText(200));
+    }
 
     [Theory]
-    [InlineData(150, 1.5)] [InlineData(200, 2)] [InlineData(300, 3)] [InlineData(400, 4)]
-    public void GainMatchesThePercentage(int user, double gain) => Assert.InRange(VolumeBoost.Gain(user), gain * 0.97, gain * 1.01);
+    [InlineData(0, 0)] [InlineData(100, 100)] [InlineData(200, 126)] [InlineData(400, 159)] [InlineData(800, 200)]
+    public void EngineValueForUserVolume(int user, int engine) => Assert.Equal(engine, VolumeBoost.ToEngine(user));
 
     [Fact]
-    public void ValuesOutsideTheRangeAreClamped()
+    public void RealGainStaysCloseToTheShownGain()
     {
-        Assert.Equal(0, VolumeBoost.ToEngine(-20));
-        Assert.Equal(158, VolumeBoost.ToEngine(9000));
-        Assert.Equal(400, VolumeBoost.Clamp(401));
+        for (int v = 10; v <= 800; v++)
+            Assert.InRange(20 * Math.Log10(VolumeBoost.Gain(v)) - VolumeBoost.Decibels(v), -0.3, 0.3);
     }
 
     [Fact]
-    public void GainNeverPassesFourTimesAndNeverDropsAsVolumeRises()
+    public void LimitsFollowExtraLoud()
     {
-        double last = 0;
-        for (int v = 100; v <= 400; v++)
-        {
-            double g = VolumeBoost.Gain(v);
-            Assert.True(g >= last && g <= 4);
-            last = g;
-        }
+        Assert.Equal(400, VolumeBoost.Clamp(650, extraLoud: false));
+        Assert.Equal(650, VolumeBoost.Clamp(650, extraLoud: true));
+        Assert.Equal(800, VolumeBoost.Clamp(9000, extraLoud: true));
+        Assert.Equal(0, VolumeBoost.Clamp(-20, extraLoud: true));
+        Assert.Equal(250, VolumeBoost.Clamp(250, extraLoud: true));      // turning it on keeps the volume
     }
 
     [Fact]
-    public void SavedVolumeKeepsOldValuesAndAcceptsBoost()
+    public void SavedVolumeIsValidatedAndSurvivesAReload()
     {
-        Assert.Equal(80, new PlaybackSettings().Sanitize().DefaultVolume);
+        Assert.Equal(100, new PlaybackSettings().Sanitize().DefaultVolume);
         Assert.Equal(65, new PlaybackSettings { DefaultVolume = 65 }.Sanitize().DefaultVolume);
         Assert.Equal(400, new PlaybackSettings { DefaultVolume = 900 }.Sanitize().DefaultVolume);
-        Assert.Null(new SessionState().Sanitize().Volume);          // upgraded settings: the default volume is used
-        Assert.Equal(250, new SessionState { Volume = 250 }.Sanitize().Volume);
+        Assert.Null(new SessionState().Sanitize().Volume);
+        Assert.Equal(400, new SessionState { Volume = 700 }.Sanitize().Volume);
         Assert.Equal(0, new SessionState { Volume = -5 }.Sanitize().Volume);
-    }
-}
-
-public class ExtraLoudTests
-{
-    [Fact]
-    public void AddsToTheUsersCurveWithoutChangingIt()
-    {
-        var user = new EqSettings { Enabled = true, Preamp = 12 };
-        user.Gains[5] = 19;
-        var loud = ExtraLoud.Apply(user);
-        Assert.Equal(20f, loud.Preamp);
-        Assert.Equal(20f, loud.Gains[5]);      // clamped
-        Assert.Equal(-8f, loud.Gains[0]);
-        Assert.Equal(19f, user.Gains[5]);
-    }
-
-    [Fact]
-    public void StartsFromFlatWhenTheEqualizerIsOff()
-    {
-        var off = new EqSettings { Enabled = false };
-        off.Gains[0] = 10;
-        Assert.Equal(-8f, ExtraLoud.Apply(off).Gains[0]);
-        Assert.Equal(3f, ExtraLoud.Apply(null).Gains[5]);
+        var json = System.Text.Json.JsonSerializer.Serialize(new SessionState { ExtraLoud = true, Volume = 700 });
+        var back = System.Text.Json.JsonSerializer.Deserialize<SessionState>(json)!.Sanitize();
+        Assert.True(back.ExtraLoud);
+        Assert.Equal(700, back.Volume);
     }
 }

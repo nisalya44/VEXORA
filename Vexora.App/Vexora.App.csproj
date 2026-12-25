@@ -9,6 +9,9 @@
   <ItemGroup>
     <Resource Include="Assets\vexora-logo.png" />
     <Resource Include="Assets\tmdb-logo.png" />
+    <!-- VEXORA's OpenSubtitles consumer key: never committed (*.key is ignored). CI writes it from a repository secret. -->
+    <EmbeddedResource Include="..\opensubtitles.key" LogicalName="OpenSubtitles.ApiKey" Condition="Exists('..\opensubtitles.key')" />
+    <EmbeddedResource Include="..\subdl.key" LogicalName="SubDL.ApiKey" Condition="Exists('..\subdl.key')" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Vexora.Infrastructure/Vexora.Infrastructure.csproj" />
