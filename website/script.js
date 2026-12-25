@@ -26,22 +26,6 @@ addEventListener("scroll", () => {
   document.getElementById("seek").style.transform = `scaleX(${max ? scrollY / max : 0})`;
 }, { passive: true });
 
-// Extra screenshots: save them as img/shot8.webp, .png or .jpg (up to shot20).
-const gallery = document.querySelector(".gallery");
-for (let n = 8; n <= 20; n++) {
-  const b = document.createElement("button");
-  b.className = "shot"; b.hidden = true; b.style.order = n;
-  const img = new Image(), types = ["webp", "png", "jpg"];
-  img.alt = `VEXORA screenshot ${n}`;
-  const next = () => { const t = types.shift(); t ? img.src = `img/shot${n}.${t}` : b.remove(); };
-  img.onload = () => { b.hidden = false; b.dataset.full = img.src; };
-  img.onerror = next;
-  b.onclick = () => {
-    const big = box.querySelector("img");
-    big.src = img.src; big.alt = img.alt; box.showModal();
-  };
-  b.append(img); if (gallery) { gallery.append(b); next(); }
-}
 all(".card").forEach(el => el.onpointermove = e => {
   const r = el.getBoundingClientRect();
   el.style.setProperty("--x", `${e.clientX - r.left}px`);

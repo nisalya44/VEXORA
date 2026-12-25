@@ -61,3 +61,10 @@ kbd{background:#000;border:1px solid #ffffff44;border-radius:5px;padding:0 .4em}
 [data-theme=light] .btn:not(.ghost){color:#fff}
 [data-theme=light] .btn small{color:inherit}
 [data-theme=light] kbd{background:#eee;border-color:#0004}
+
+/* feature pages */
+.center{text-align:center}
+.shot.wide{display:block;width:100%;margin:1.5rem 0}
+.band{border-top:1px solid #f9731633}
+.chips{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.5rem}
+.chips a{border:1px solid var(--accent);border-radius:99px;padding:.3rem .9rem;text-decoration:none;color:var(--text)}
