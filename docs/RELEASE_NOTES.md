@@ -1,3 +1,9 @@
+# VEXORA 1.0.0-rc.8 (release candidate, not the stable release)
+
+## New in rc.8
+- Updated 146-page user guide with screenshots.
+- No app feature changes since rc.7.
+
 # VEXORA 1.0.0-rc.7 (release candidate, not the stable release)
 
 ## New in rc.7
