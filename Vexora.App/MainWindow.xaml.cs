@@ -292,6 +292,12 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- library and recent
     private void ShowLibrary(object s, RoutedEventArgs e) { _vm.ShowPlaylist = true; Tabs.SelectedIndex = 1; }
+    /// <summary>The top Library button: opens the library panel, or closes it when the library is already showing.</summary>
+    private void ToggleLibrary(object s, RoutedEventArgs e)
+    {
+        if (_vm.ShowPlaylist && Tabs.SelectedIndex == 1) _vm.ShowPlaylist = false;
+        else ShowLibrary(s, e);
+    }
     private string _dataDirectory = "";
     private MoviesTvWindow? _moviesTv;
     private void ShowMoviesTv(object s, RoutedEventArgs e)

@@ -124,7 +124,7 @@
    <MenuItem Header="_Help"><MenuItem Header="About VEXORA" Click="About"/></MenuItem>
   </Menu>
     <StackPanel Grid.Column="2" Orientation="Horizontal">
-     <Button Style="{StaticResource PillButton}" Click="ShowLibrary"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Library"/></StackPanel></Button>
+     <Button Style="{StaticResource PillButton}" Click="ToggleLibrary"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoList}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Library"/></StackPanel></Button>
      <Button Style="{StaticResource PillButton}" Click="OpenFile"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFile}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Open File"/></StackPanel></Button>
      <Button Style="{StaticResource PillButton}" Click="OpenFolder"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFolder}" Width="13" Height="13" Margin="0,0,8,0"/><TextBlock Text="Open Folder"/></StackPanel></Button>
     </StackPanel>
