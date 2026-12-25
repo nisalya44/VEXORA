@@ -186,9 +186,19 @@ public partial class PlaylistManager : ObservableObject
     public void DeleteCurrent()
     {
         if (Current == null || BlockedBySmart()) return;
-        Playlists.Remove(Current);
-        if (Playlists.Count == 0) Playlists.Add(new PlaylistEntry(new PlaylistData { Name = "Default" }));
+        var gone = Current;
+        int at = Playlists.IndexOf(gone);
+        Playlists.Remove(gone);
+        PlaylistEntry? stand = null;                            // the empty "Default" made when the last playlist goes
+        if (Playlists.Count == 0) Playlists.Add(stand = new PlaylistEntry(new PlaylistData { Name = "Default" }));
         Current = Playlists[0]; Save();
+        _history.Push($"Restored playlist \"{gone.Data.Name}\"", () =>
+        {
+            Playlists.Insert(Math.Min(at, Playlists.Count), gone);
+            Current = gone;
+            if (stand is { Data.Paths.Count: 0 }) Playlists.Remove(stand);
+            Save();
+        });
     }
 
     public int AddPaths(IEnumerable<string> paths)
@@ -218,9 +228,47 @@ public partial class PlaylistManager : ObservableObject
     public void Remove(IEnumerable<MediaItem> items) // playlist entries only, never files
     {
         if (BlockedBySmart()) return;
-        _loading = true; foreach (var m in items.ToList()) _vm.Playlist.Remove(m); _loading = false; SyncCurrent();
+        var removed = UndoHistory.Positions(_vm.Playlist, items);
+        _loading = true; foreach (var x in removed) _vm.Playlist.Remove(x.Item); _loading = false; SyncCurrent();
+        RememberRemoved(removed);
     }
-    public void Clear() { if (BlockedBySmart()) return; _loading = true; _vm.Playlist.Clear(); _loading = false; SyncCurrent(); }
+    public void Clear()
+    {
+        if (BlockedBySmart()) return;
+        var removed = UndoHistory.Positions(_vm.Playlist, _vm.Playlist);
+        _loading = true; _vm.Playlist.Clear(); _loading = false; SyncCurrent();
+        RememberRemoved(removed);
+    }
+
+    // ---- Ctrl+Z ----
+    private readonly UndoHistory _history = new();
+
+    private void RememberRemoved(List<(int Index, MediaItem Item)> removed)
+    {
+        if (removed.Count == 0 || Current is not { } from) return;
+        _history.Push($"Restored {removed.Count} track(s)", () =>
+        {
+            LeaveSmart();
+            Current = from;                                     // show the playlist the tracks came from
+            _loading = true;
+            UndoHistory.Restore(_vm.Playlist, removed, (a, b) => MediaSource.Same(a.Path, b.Path));
+            _loading = false;
+            SyncCurrent(); _vm.Reindex();
+        });
+    }
+
+    public void RemoveQueued(MediaItem item) => RemoveFromQueue(new[] { item });
+    public void ClearQueue() => RemoveFromQueue(Queue.ToList());
+
+    private void RemoveFromQueue(IEnumerable<MediaItem> items)
+    {
+        var removed = UndoHistory.Positions(Queue, items);
+        if (removed.Count == 0) return;
+        foreach (var x in removed.AsEnumerable().Reverse()) Queue.RemoveAt(x.Index);
+        _history.Push($"Restored {removed.Count} queued track(s)", () => UndoHistory.Restore(Queue, removed));
+    }
+
+    public void Undo() => _vm.Status = _history.Undo() ?? "Nothing to undo";
 
     private bool CanReorder() { if (BlockedBySmart()) return false; if (Sort == 0 && Search.Length == 0) return true; _vm.Status = "Clear search and sorting to reorder"; return false; }
 
