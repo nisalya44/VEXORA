@@ -73,7 +73,7 @@ public sealed class PlaybackSettings
     public const int ResumeNever = 0, ResumeAsk = 1, ResumeAlways = 2;
     public static readonly double[] SpeedChoices = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
 
-    public int DefaultVolume { get; set; } = 80;
+    public int DefaultVolume { get; set; } = 100;
     public double DefaultSpeed { get; set; } = 1;
     public bool AutoplayNext { get; set; } = true;
     /// <summary>Idle seconds before the full-screen control bar hides; 0 = never.</summary>
@@ -115,7 +115,7 @@ public sealed class PlaybackSettings
         if (!Enum.IsDefined((WheelAction)WheelVertical)) WheelVertical = (int)WheelAction.Volume;
         if (!Enum.IsDefined((WheelAction)WheelHorizontal)) WheelHorizontal = (int)WheelAction.Position;
         Engine = (Engine ?? new()).Sanitize();
-        DefaultVolume = VolumeBoost.Clamp(DefaultVolume);
+        DefaultVolume = VolumeBoost.Clamp(DefaultVolume, extraLoud: false);
         ControlsHideSeconds = ControlBarRules.Clean(ControlsHideSeconds);
         MiniPlayerHideSeconds = MiniPlayerRules.CleanHideSeconds(MiniPlayerHideSeconds);
         if (double.IsNaN(DefaultSpeed) || double.IsInfinity(DefaultSpeed)) DefaultSpeed = 1;
@@ -402,7 +402,7 @@ public sealed class SessionState
     public string? LastMediaPath { get; set; }
     public bool PanelVisible { get; set; }
     public int PanelTab { get; set; }
-    /// <summary>Phase 7E. The volume last chosen with the player controls (0-400); null until one is chosen.</summary>
+    /// <summary>Phase 7E. The volume last chosen with the player controls (0-400, or 0-800 with Extra Loud); null until one is chosen.</summary>
     public int? Volume { get; set; }
     public bool ExtraLoud { get; set; }
     public WindowBounds? Window { get; set; }
@@ -577,7 +577,7 @@ public sealed class SessionState
     public SessionState Sanitize()
     {
         PanelTab = Math.Clamp(PanelTab, 0, MaxPanelTab);
-        if (Volume is int v) Volume = VolumeBoost.Clamp(v);
+        if (Volume is int v) Volume = VolumeBoost.Clamp(v, ExtraLoud);
         if (Window != null && !Window.IsValid()) Window = null;
         if (PreferencesWindow != null && !PreferencesWindow.IsValid()) PreferencesWindow = null;
         if (MiniPlayerWindow != null && !MiniPlayerWindow.IsValid()) MiniPlayerWindow = null;

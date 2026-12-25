@@ -17,7 +17,6 @@ public interface IPlayer : IDisposable
     long Length { get; }
     float Position { get; set; }
     int Volume { get; set; }
-    bool ExtraLoud { get; set; }
     bool Mute { get; set; }
     float Rate { set; }
     event Action? Ended;

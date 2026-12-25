@@ -13,6 +13,18 @@ public sealed class SubtitleSearchWindow : Window
 {
     private static readonly HttpClient Client = SubtitleHttp.CreateClient();
 
+    /// <summary>VEXORA's own OpenSubtitles key, when the build includes one. One key per application is what OpenSubtitles asks for.</summary>
+    internal static readonly string? BuiltInKey = ReadBuiltInKey("OpenSubtitles.ApiKey");
+    internal static readonly string? BuiltInSubdlKey = ReadBuiltInKey("SubDL.ApiKey");
+
+    private static string? ReadBuiltInKey(string name)
+    {
+        using var stream = typeof(SubtitleSearchWindow).Assembly.GetManifestResourceStream(name);
+        if (stream == null) return null;
+        var key = new StreamReader(stream).ReadToEnd().Trim();
+        return key.Length > 0 ? key : null;
+    }
+
     private readonly string _video;
     private readonly IPlayer _player;
     private readonly AvManager _av;
@@ -34,11 +46,11 @@ public sealed class SubtitleSearchWindow : Window
         _manager = new SubtitleProviderManager(new ISubtitleProvider[]
         {
             new PodnapisiProvider(Client),
-            new OpenSubtitlesProvider(Client, () => _keys.Get("OpenSubtitles")),
-            new SubdlProvider(Client, () => _keys.Get("SubDL")),
+            new OpenSubtitlesProvider(Client, () => BuiltInKey ?? _keys.Get("OpenSubtitles")),
+            new SubdlProvider(Client, () => BuiltInSubdlKey ?? _keys.Get("SubDL"), shared: BuiltInSubdlKey != null),
             new Addic7edProvider(Client)
         });
-        Title = "Find subtitles - VEXORA"; Width = 780; Height = 580; MinWidth = 660; MinHeight = 420;
+        Title = "Find subtitles - VEXORA"; Width = 840; Height = 680; MinWidth = 700; MinHeight = 540;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Bg"); SetResourceReference(ForegroundProperty, "Text");
 
@@ -54,14 +66,25 @@ public sealed class SubtitleSearchWindow : Window
         var bar = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         bar.Children.Add(new TextBlock { Text = "Language", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         bar.Children.Add(_language); bar.Children.Add(_search); bar.Children.Add(_cancel);
+        if (BuiltInKey == null || BuiltInSubdlKey == null)
+            bar.Children.Add(Pill(BuiltInKey == null ? "OpenSubtitles / SubDL keys..." : "Add SubDL key...", EditKeys));
         top.Children.Add(bar); top.Children.Add(_progress); top.Children.Add(_providers);
 
         var bottom = new StackPanel();
         bottom.Children.Add(_message);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        actions.Children.Add(Pill("Search SubtitleCat website", OpenSubtitleCat));
+        _install.SetResourceReference(StyleProperty, "AccentButton");
         actions.Children.Add(_install);
         actions.Children.Add(Pill("Close", Close));
+        var sites = new WrapPanel();
+        foreach (var (name, url) in SubtitleSites.All)
+        {
+            var b = Pill(name, () => OpenSite(name, url));
+            b.Margin = new Thickness(0, 6, 6, 0);
+            sites.Children.Add(b);
+        }
+        bottom.Children.Add(new TextBlock { Text = "More subtitle websites (opens your browser)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
+        bottom.Children.Add(sites);
         bottom.Children.Add(actions);
 
         var root = new DockPanel { Margin = new Thickness(18) };
@@ -94,7 +117,9 @@ public sealed class SubtitleSearchWindow : Window
         if (_language.SelectedItem is not SubtitleLanguage language) return;
         _searching?.Cancel();
         var search = _searching = new CancellationTokenSource();
-        _results.Items.Clear(); _status.Clear(); _providers.Text = "";
+        _results.Items.Clear(); _status.Clear();
+        foreach (var p in _manager.Providers.Where(p => !p.IsConfigured)) _status[p.Name] = "needs your free API key";
+        ShowStatus();
         _progress.Visibility = Visibility.Visible; _cancel.IsEnabled = true; _search.IsEnabled = false;
         _message.Text = "Searching...";
         try
@@ -109,12 +134,12 @@ public sealed class SubtitleSearchWindow : Window
             {
                 if (search != _searching || search.IsCancellationRequested) return;
                 _status[status.Provider] = status.Text;
-                _providers.Text = string.Join("     ", _status.Select(s => s.Key + ": " + s.Value));
+                ShowStatus();
                 Render(soFar);
             }, search.Token);
             if (search != _searching) return;
             Render(found);
-            _message.Text = found.Count == 0 ? "No matching subtitles found. Check the provider status above, or try the SubtitleCat website."
+            _message.Text = found.Count == 0 ? "No matching subtitles found. Check the provider status above, or try a website below."
                 : found[0].Level == MatchLevel.Hash ? "Hash matches are listed first. Pick one and press Download and use."
                 : "No hash match: these are judged by file name, so check the timing after loading.";
         }
@@ -124,6 +149,13 @@ public sealed class SubtitleSearchWindow : Window
         {
             if (search == _searching) { _progress.Visibility = Visibility.Hidden; _cancel.IsEnabled = false; _search.IsEnabled = true; _search.Content = "Refresh"; }
         }
+    }
+
+    private void ShowStatus() => _providers.Text = string.Join("     ", _status.Select(s => s.Key + ": " + s.Value));
+
+    private async void EditKeys()
+    {
+        if (new SubtitleKeysWindow(_keys) { Owner = this }.ShowDialog() == true) await SearchAsync();
     }
 
     private void Render(IReadOnlyList<SubtitleSearchResult> results)
@@ -191,14 +223,17 @@ public sealed class SubtitleSearchWindow : Window
         }
     }
 
-    /// <summary>SubtitleCat has no public API, so this only opens its own search page in the browser.</summary>
-    private void OpenSubtitleCat()
+    /// <summary>These sites are not searched inside VEXORA: their own search page opens in the browser.</summary>
+    private void OpenSite(string name, string template)
     {
-        var url = "https://www.subtitlecat.com/index.php?search=" + Uri.EscapeDataString(Path.GetFileNameWithoutExtension(_video));
+        var release = new SubtitleSearchRequest(_video, Path.GetFileName(_video), 0, null, "en").Release;
+        var title = release.Title.Length > 0 ? release.Title : Path.GetFileNameWithoutExtension(_video);
+        if (release.Season != null && release.Episode != null) title += $" S{release.Season:00}E{release.Episode:00}";
+        else if (release.Year != null) title += " " + release.Year;
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            _message.Text = "Download from SubtitleCat in your browser, then use Add Subtitle File.";
+            Process.Start(new ProcessStartInfo(SubtitleSites.SearchUrl(template, title)) { UseShellExecute = true });
+            _message.Text = "Download from " + name + " in your browser, then use Subtitle > Add Subtitle File.";
         }
         catch (Exception) { _message.Text = "Could not open the browser."; }
     }
@@ -214,7 +249,10 @@ public sealed class SubtitleKeysWindow : Window
         SetResourceReference(BackgroundProperty, "Bg"); SetResourceReference(ForegroundProperty, "Text");
         var panel = new StackPanel { Margin = new Thickness(18) };
         var boxes = new List<(string Name, PasswordBox Box, CheckBox Remove)>();
-        foreach (var name in new[] { "OpenSubtitles", "SubDL" })
+        var names = new List<string>();
+        if (SubtitleSearchWindow.BuiltInKey == null) names.Add("OpenSubtitles");
+        if (SubtitleSearchWindow.BuiltInSubdlKey == null) names.Add("SubDL");
+        foreach (var name in names)
         {
             panel.Children.Add(new TextBlock { Text = name + (keys.Get(name) != null ? "  (key saved)" : "  (no key)"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 4) });
             var box = new PasswordBox { Height = 28 };
@@ -236,6 +274,13 @@ public sealed class SubtitleKeysWindow : Window
             }
             catch (Exception ex) { MessageBox.Show(this, "Could not save the keys: " + ex.Message, "VEXORA"); }
         };
+        var get = new Button { Content = "Get a free OpenSubtitles key (website)", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+        get.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo("https://www.opensubtitles.com/en/consumers") { UseShellExecute = true }); }
+            catch (Exception) { MessageBox.Show(this, "Could not open the browser.", "VEXORA"); }
+        };
+        if (SubtitleSearchWindow.BuiltInKey == null) panel.Children.Add(get);
         panel.Children.Add(save);
         Content = panel;
     }

@@ -5,7 +5,7 @@
    <app:TimelineBar x:Name="Seek" Fraction="{Binding TimelinePosition, Mode=OneWay}" DurationMs="{Binding DurationMs, Mode=OneWay}" CanSeek="{Binding CanSeek, Mode=OneWay}" LoopStartMs="{Binding LoopStartMs, Mode=OneWay}" LoopEndMs="{Binding LoopEndMs, Mode=OneWay}"/>
    <DockPanel>
     <TextBlock DockPanel.Dock="Left" Text="{Binding Clock, Mode=OneWay}" MouseLeftButtonUp="ToggleClock" Cursor="Hand" ToolTip="Total time / time left" Foreground="{DynamicResource Text}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"/>
-    <Slider DockPanel.Dock="Right" Width="90" Maximum="400" Value="{Binding Volume}" SmallChange="5" LargeChange="10" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="{Binding Volume, StringFormat=Volume {0}%}" AutomationProperties.Name="Volume"/>
+    <Slider DockPanel.Dock="Right" Width="90" Maximum="{Binding MaxVolume, Mode=OneWay}" Value="{Binding Volume}" SmallChange="5" LargeChange="10" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="{Binding VolumeTip}" AutomationProperties.Name="Volume"/>
     <Button x:Name="MuteButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Focusable="True" Width="30" Height="28" Command="{Binding MuteCommand}" ToolTip="Mute / unmute" AutomationProperties.Name="Mute or unmute"><TextBlock x:Name="MuteIcon" FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE767;"/></Button>
     <TextBlock/>
    </DockPanel>
